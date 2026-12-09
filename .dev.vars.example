@@ -1,0 +1,12 @@
+# Optional local secrets for `wrangler dev` (copy to `.dev.vars`, which is gitignored)
+# For production, set these via `npx wrangler secret put <NAME>`
+
+# Protects POST /api/refresh in production (leave unset locally to refresh freely)
+# ADMIN_TOKEN=change-me-to-a-long-random-string
+
+# Raises GitHub Releases API rate limit from 60/hr to 5,000/hr
+# GITHUB_TOKEN=ghp_...
+
+# Optional: enable AI-synthesized Executive Summary (deterministic mode works with zero keys)
+# OPENAI_API_KEY=sk-...
+# ANTHROPIC_API_KEY=sk-ant-...

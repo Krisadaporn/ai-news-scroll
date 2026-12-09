@@ -1,0 +1,112 @@
+import { describe, expect, it } from "vitest";
+import worker from "../src/index";
+import { buildDailyEdition, classifyCandidate, deduplicateCandidates } from "../src/pipeline";
+import { parseRssOrAtom } from "../src/sources";
+import type { RawCandidate } from "../src/types";
+
+describe("RSS / Atom parsing", () => {
+  it("parses Atom entries with href links and CDATA summaries", () => {
+    const atom = `<?xml version="1.0" encoding="utf-8"?>
+      <feed xmlns="http://www.w3.org/2005/Atom">
+        <entry>
+          <title><![CDATA[Claude iOS Purchases Incident Resolved]]></title>
+          <link href="https://status.claude.com/incidents/123" />
+          <updated>2026-12-09T01:57:00Z</updated>
+          <summary><![CDATA[<p>Resolved upstream issue.</p>]]></summary>
+        </entry>
+      </feed>`;
+    const parsed = parseRssOrAtom(atom);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0].title).toBe("Claude iOS Purchases Incident Resolved");
+    expect(parsed[0].link).toBe("https://status.claude.com/incidents/123");
+    expect(parsed[0].summary).toBe("Resolved upstream issue.");
+  });
+});
+
+describe("Deduplication & Classification", () => {
+  it("deduplicates by canonical URL and prefers official over community", () => {
+    const items: RawCandidate[] = [
+      {
+        sourceName: "Hacker News",
+        sourceKind: "hacker_news",
+        trust: "community",
+        defaultCategory: "community",
+        product: "HN",
+        title: "Claude Code 2.1.340 is out",
+        summary: "Community discussion",
+        url: "https://github.com/anthropics/claude-code/releases?utm_source=hn",
+        publishedAt: "2026-12-09T01:00:00Z",
+      },
+      {
+        sourceName: "GitHub: anthropics/claude-code",
+        sourceKind: "github_release",
+        trust: "official",
+        defaultCategory: "anthropic",
+        product: "Claude Code v2.1.340",
+        title: "Claude Code v2.1.340 Released",
+        summary: "Official release notes with breaking self-hosted runner change",
+        url: "https://github.com/anthropics/claude-code/releases",
+        publishedAt: "2026-12-08T22:05:00Z",
+      },
+    ];
+    const deduped = deduplicateCandidates(items);
+    expect(deduped).toHaveLength(1);
+    expect(deduped[0].trust).toBe("official");
+  });
+
+  it("classifies security/breaking DevOps bulletins as P0 devops", () => {
+    const res = classifyCandidate({
+      sourceName: "HashiCorp Security Bulletins",
+      sourceKind: "rss",
+      trust: "official",
+      defaultCategory: "devops",
+      product: "HashiCorp / Terraform / Vault",
+      title: "HCSEC-2026-64: CI Compromise restricts Terraform releases",
+      summary: "Pause automated Terraform upgrades due to CI compromise.",
+      url: "https://discuss.hashicorp.com/t/hcsec-2026-64/78844",
+      publishedAt: "2026-12-08T20:00:00Z",
+    });
+    expect(res.category).toBe("devops");
+    expect(res.priority).toBe("P0");
+  });
+
+  it("explicitly reports quiet categories when no updates exist in window", async () => {
+    const end = new Date("2026-12-09T15:00:00Z");
+    const start = new Date("2026-12-08T15:00:00Z");
+    const edition = await buildDailyEdition([], [], start, end, {});
+    expect(edition.items).toHaveLength(1); // Executive summary only
+    expect(edition.quietAreas.length).toBeGreaterThanOrEqual(5);
+  });
+});
+
+describe("Cloudflare Worker API endpoints", () => {
+  const dummyCtx = {
+    waitUntil: () => {},
+    passThroughOnException: () => {},
+  } as unknown as ExecutionContext;
+
+  it("serves seeded edition from GET /api/news when KV is empty", async () => {
+    const res = await worker.fetch(new Request("https://example.workers.dev/api/news"), {}, dummyCtx);
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as { editionDate: string; items: unknown[] };
+    expect(json.editionDate).toBe("2026-12-09");
+    expect(json.items.length).toBeGreaterThan(10);
+  });
+
+  it("serves health metadata from GET /api/health", async () => {
+    const res = await worker.fetch(new Request("https://example.workers.dev/api/health"), {}, dummyCtx);
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as { status: string; latestEditionDate: string };
+    expect(json.status).toBe("ok");
+    expect(json.latestEditionDate).toBe("2026-12-09");
+  });
+
+  it("enforces ADMIN_TOKEN on POST /api/refresh when configured", async () => {
+    const res = await worker.fetch(
+      new Request("https://example.workers.dev/api/refresh", { method: "POST" }),
+      { ADMIN_TOKEN: "super-secret" },
+      dummyCtx
+    );
+    expect(res.status).toBe(401);
+  });
+});

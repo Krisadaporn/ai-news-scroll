@@ -1,0 +1,9 @@
+{
+  "name": "AI Dev Signal — Daily 24h Scroll",
+  "short_name": "AI Dev Signal",
+  "description": "Daily auto-updating AI developer news scroll covering Claude, OpenAI, Codex, MCP, community tools, and DevOps.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#111315",
+  "theme_color": "#0d9488"
+}

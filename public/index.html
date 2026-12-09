@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Dev Signal — Daily 24h Developer News Scroll</title>
+  <meta name="description" content="Daily auto-updating AI developer news scroll webapp on Cloudflare Workers covering Claude, Claude Code, OpenAI, Codex CLI, MCP, community launches, and DevOps." />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Sticky Navigation Header -->
+  <header class="app-header">
+    <div class="container header-inner">
+      <div class="header-top">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">24H</div>
+          <div class="brand-copy">
+            <h1>AI Dev Signal</h1>
+            <p id="edition-subtitle" class="subtitle">Loading latest 24-hour edition…</p>
+          </div>
+        </div>
+
+        <div class="header-actions">
+          <select id="edition-select" class="control-select" aria-label="Select daily edition"></select>
+
+          <div class="segmented" role="tablist" aria-label="Reading mode">
+            <button id="btn-mode-scroll" class="seg-btn active" role="tab" aria-selected="true">Scroll</button>
+            <button id="btn-mode-briefing" class="seg-btn" role="tab" aria-selected="false">Briefing</button>
+          </div>
+
+          <button id="btn-refresh" class="action-btn" title="Fetch fresh 24h updates now">
+            ↻ Refresh
+          </button>
+
+          <button id="btn-theme" class="icon-btn" title="Toggle theme (T)" aria-label="Toggle light and dark theme">
+            ◐
+          </button>
+
+          <button id="btn-mobile-filters" class="action-btn mobile-only" aria-expanded="false">
+            Filters
+          </button>
+        </div>
+      </div>
+
+      <!-- Filter & Search Controls -->
+      <div id="filter-panel" class="filter-panel">
+        <div class="filter-row">
+          <div class="search-wrap">
+            <input
+              id="search-input"
+              type="search"
+              placeholder="Search models, versions, CLI flags, CVEs… (press /)"
+              aria-label="Search updates"
+            />
+            <span class="search-hint" aria-hidden="true">/</span>
+          </div>
+
+          <select id="filter-trust" class="control-select" aria-label="Filter by verification status">
+            <option value="all">Claim: All</option>
+            <option value="official">Official Only</option>
+            <option value="community">Community</option>
+            <option value="experimental">Experimental</option>
+            <option value="unverified">Unverified</option>
+          </select>
+
+          <select id="filter-priority" class="control-select" aria-label="Filter by priority">
+            <option value="all">Priority: All</option>
+            <option value="P0">P0 Critical</option>
+            <option value="P1">P1 High</option>
+            <option value="P2">P2 Medium</option>
+            <option value="P3">P3 Watch</option>
+          </select>
+
+          <button id="btn-saved-only" class="pill-btn">
+            Saved (<span id="saved-count">0</span>)
+          </button>
+
+          <div class="meta-right">
+            <span id="read-progress" class="mono-stat">0/0 read</span>
+            <button id="btn-reset-filters" class="link-btn hidden">Reset</button>
+          </div>
+        </div>
+
+        <nav id="category-strip" class="category-strip" aria-label="Categories"></nav>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <!-- Top 3-Card Signal Strip -->
+    <section id="highlights-grid" class="highlights-grid" aria-label="Edition highlights">
+      <div class="highlight-card">
+        <div class="highlight-head">
+          <span>Top Releases (24h)</span>
+          <span id="meta-source-mode" class="mono-tag">—</span>
+        </div>
+        <p id="hl-releases" class="highlight-body">Loading…</p>
+      </div>
+
+      <div class="highlight-card">
+        <div class="highlight-head">
+          <span>Urgent Actions &amp; Deadlines</span>
+          <span class="mono-tag tag-danger">P0</span>
+        </div>
+        <ul id="hl-deadlines" class="deadline-list"></ul>
+      </div>
+
+      <div class="highlight-card">
+        <div class="highlight-head">
+          <span>Security &amp; DevOps Alert</span>
+          <span id="cron-badge" class="mono-tag">Daily Cron</span>
+        </div>
+        <p id="hl-devops" class="highlight-body">Loading…</p>
+      </div>
+    </section>
+
+    <!-- Status & Keyboard Hints Bar -->
+    <div class="status-bar">
+      <div id="results-meta" class="mono-stat">Loading feed…</div>
+      <div class="shortcut-hints" aria-hidden="true">
+        <span><kbd>J</kbd>/<kbd>K</kbd> Scroll</span>
+        <span><kbd>B</kbd> Save</span>
+        <span><kbd>M</kbd> Read</span>
+        <span><kbd>V</kbd> Mode</span>
+        <a href="/api/feed.json" target="_blank" rel="noopener noreferrer" class="feed-link">JSON Feed ↗</a>
+      </div>
+    </div>
+
+    <!-- Main Scroll / Briefing Feed -->
+    <section id="feed-container" class="snap-feed" aria-live="polite"></section>
+
+    <!-- Empty Filter State -->
+    <div id="empty-state" class="empty-state hidden">
+      <p class="empty-title">No updates match your current filters.</p>
+      <p class="empty-sub">Clear search terms or switch verification/priority filters to view all items.</p>
+      <button id="btn-empty-reset" class="primary-btn">Reset all filters</button>
+    </div>
+
+    <!-- Coverage Limitations, Quiet Areas & Live Source Audit -->
+    <section id="audit-section" class="audit-section">
+      <div class="audit-header">
+        <div>
+          <h2>Coverage Limitations, Quiet Areas &amp; Live Source Audit</h2>
+          <p id="audit-subtitle" class="subtitle">Strict 24-hour window discipline — transparent source health &amp; zero filler</p>
+        </div>
+        <span id="audit-summary-pill" class="mono-tag">—</span>
+      </div>
+
+      <div class="audit-grid">
+        <div class="audit-box">
+          <h3>No Meaningful Updates (Past 24h)</h3>
+          <ul id="quiet-areas-list" class="audit-list"></ul>
+        </div>
+        <div class="audit-box">
+          <h3>Monitored Sources &amp; Inaccessible Feeds</h3>
+          <ul id="source-audit-list" class="source-list"></ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Floating Scroll Navigator -->
+  <nav id="scroll-nav-pill" class="scroll-nav-pill hidden" aria-label="Scroll card navigation">
+    <button id="btn-prev-card" class="nav-pill-btn" title="Previous card (K)">↑ Prev</button>
+    <span id="nav-counter" class="nav-counter">01 / 01</span>
+    <button id="btn-next-card" class="nav-pill-btn" title="Next card (J)">↓ Next</button>
+    <span class="nav-divider" aria-hidden="true"></span>
+    <button id="btn-scroll-top" class="nav-pill-btn muted" title="Back to top">Top</button>
+  </nav>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,27 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ai-news-scroll",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "triggers": {
+    // Runs every day at 14:00 UTC (06:00 PT / 09:00 ET)
+    "crons": ["0 14 * * *"]
+  },
+  "vars": {
+    "WINDOW_HOURS": "24",
+    "CRON_SCHEDULE_LABEL": "Daily at 14:00 UTC (06:00 PT)"
+  },
+  // Wrangler 4 automatically provisions this KV namespace on first deploy
+  // (or you can specify an existing `id` after running `npx wrangler kv namespace create NEWS_KV`).
+  "kv_namespaces": [
+    {
+      "binding": "NEWS_KV"
+    }
+  ]
+}
