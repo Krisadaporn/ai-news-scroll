@@ -27,7 +27,7 @@ describe("RSS / Atom & Podcast parsing", () => {
       <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
         <channel>
           <item>
-            <title>Inside Agentic Coding in 2026</title>
+            <title>Inside Agentic Coding &#x2014; 2026</title>
             <link>https://latent.space/p/agentic-2026</link>
             <pubDate>Tue, 08 Dec 2026 16:00:00 GMT</pubDate>
             <description><![CDATA[<p>Deep dive into coding agents.</p>]]></description>
@@ -38,6 +38,7 @@ describe("RSS / Atom & Podcast parsing", () => {
       </rss>`;
     const parsed = parseRssOrAtom(rss);
     expect(parsed).toHaveLength(1);
+    expect(parsed[0].title).toBe("Inside Agentic Coding — 2026");
     expect(parsed[0].audioUrl).toBe("https://cdn.example.com/ep123.mp3");
     expect(parsed[0].duration).toBe("1h 12m");
     expect(formatDuration("00:54:10")).toBe("54m");
