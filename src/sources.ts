@@ -75,6 +75,18 @@ export const GITHUB_RELEASE_TARGETS: GithubRepoTarget[] = [
     installCmd: () => "npx @modelcontextprotocol/inspector --version",
   },
   {
+    repo: "obra/superpowers",
+    product: "Superpowers Skills",
+    category: "skills",
+    installCmd: () => "npx skills add obra/superpowers",
+  },
+  {
+    repo: "sickn33/agentic-awesome-skills",
+    product: "Agentic Awesome Skills",
+    category: "skills",
+    installCmd: () => "npx skills add sickn33/agentic-awesome-skills",
+  },
+  {
     repo: "hashicorp/terraform",
     product: "Terraform",
     category: "devops",
@@ -214,6 +226,7 @@ const HN_QUERIES = [
   { query: "Anthropic Claude", category: "community" as CategoryId, minPoints: 20 },
   { query: "Google Antigravity OR Antigravity IDE OR antigravity-cli", category: "antigravity" as CategoryId, minPoints: 3 },
   { query: "Model Context Protocol MCP", category: "mcp" as CategoryId, minPoints: 10 },
+  { query: "\"SKILL.md\" OR \"superpowers\" OR \"agent skills\"", category: "skills" as CategoryId, minPoints: 5 },
   { query: "Show HN Claude OR Codex OR MCP", category: "community" as CategoryId, minPoints: 5 },
   { query: "Kubernetes OR Terraform AI", category: "devops" as CategoryId, minPoints: 15 },
 ];

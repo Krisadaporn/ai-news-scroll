@@ -4,8 +4,9 @@ export type CategoryId =
   | "openai"
   | "antigravity"
   | "mcp"
-  | "community"
+  | "skills"
   | "podcasts"
+  | "community"
   | "pricing"
   | "breaking"
   | "devops";
@@ -17,6 +18,20 @@ export type TrustLevel = "official" | "community" | "experimental" | "unverified
 export interface SourceLink {
   label: string;
   url: string;
+}
+
+export interface CommunitySkill {
+  id: string;
+  name: string;
+  repo: string;
+  url: string;
+  stars: string;
+  trust: "official" | "community";
+  agents: string[];
+  summary: string;
+  bestFor: string;
+  installCommands: string;
+  license: string;
 }
 
 export interface NewsItem {
@@ -71,6 +86,7 @@ export interface DailyEdition {
     securityDevOpsAlert: string;
   };
   items: NewsItem[];
+  communitySkills: CommunitySkill[];
   quietAreas: string[];
   sourceAudit: SourceAudit[];
 }

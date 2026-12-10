@@ -1,3 +1,4 @@
+import { COMMUNITY_SKILLS } from "./skills";
 import type {
   CategoryId,
   DailyEdition,
@@ -12,7 +13,8 @@ import type {
 const BREAKING_RE = /\b(breaking|deprecated|deprecates|removed|shutdown|retir(e|ed|ing)|cve-|ghsa-|outage|incident|segfault|vulnerability|breach|compromise|prompt injection|exfiltrat)/i;
 const PRICING_RE = /\b(pricing|price|cost|quota|rate limit|usage limit|billing|credits|tier)\b/i;
 const DEVOPS_RE = /\b(kubernetes|k8s|terraform|vault|hashicorp|openshift|sre|ci\/cd|github actions|docker|helm|otel|opentelemetry|self-hosted runner)\b/i;
-const MCP_RE = /\b(mcp|model context protocol|plugin|hook|subagent|skill|slash command)\b/i;
+const MCP_RE = /\b(mcp|model context protocol|plugin|hook|subagent|slash command)\b/i;
+const SKILLS_RE = /\b(skill\.md|agent skills?|superpowers|claude skills?|codex skills?|awesome-.*skills)\b/i;
 const ANTIGRAVITY_RE = /\b(antigravity|agy cli|google ai ultra|gemini)\b/i;
 const UNVERIFIED_RE = /\b(rumor|rumour|leaked|unverified|claims?\b.*\bwithout proof)\b/i;
 
@@ -60,7 +62,9 @@ export function classifyCandidate(c: RawCandidate): {
     trust = "unverified";
   }
 
-  if (ANTIGRAVITY_RE.test(hay) && (c.defaultCategory === "antigravity" || c.defaultCategory === "community")) {
+  if (SKILLS_RE.test(hay) && (c.defaultCategory === "skills" || c.defaultCategory === "community")) {
+    category = "skills";
+  } else if (ANTIGRAVITY_RE.test(hay) && (c.defaultCategory === "antigravity" || c.defaultCategory === "community")) {
     category = "antigravity";
   } else if (DEVOPS_RE.test(hay) && c.sourceKind !== "github_release") {
     category = "devops";
@@ -429,6 +433,7 @@ export async function buildDailyEdition(
       securityDevOpsAlert: devopsAlert,
     },
     items: allItems,
+    communitySkills: COMMUNITY_SKILLS,
     quietAreas,
     sourceAudit: audits,
   };

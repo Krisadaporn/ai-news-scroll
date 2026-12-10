@@ -1,5 +1,6 @@
 import { buildDailyEdition } from "./pipeline";
 import { SEED_EDITION } from "./seed";
+import { COMMUNITY_SKILLS } from "./skills";
 import { collectAllSources } from "./sources";
 import type { DailyEdition, EditionIndexEntry, Env } from "./types";
 
@@ -64,7 +65,11 @@ async function getEdition(env: Env, dateParam?: string | null): Promise<DailyEdi
     const key = dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? editionKey(dateParam) : LATEST_KEY;
     const raw = await env.NEWS_KV.get(key);
     if (raw) {
-      return JSON.parse(raw) as DailyEdition;
+      const parsed = JSON.parse(raw) as DailyEdition;
+      return {
+        ...parsed,
+        communitySkills: parsed.communitySkills?.length ? parsed.communitySkills : COMMUNITY_SKILLS,
+      };
     }
   }
   return SEED_EDITION;

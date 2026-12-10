@@ -4,6 +4,7 @@ const CATEGORIES = [
   { id: "anthropic", label: "Official Anthropic" },
   { id: "openai", label: "Official OpenAI" },
   { id: "antigravity", label: "Antigravity & Google" },
+  { id: "skills", label: "Community Skills" },
   { id: "mcp", label: "MCP / Plugins / Hooks" },
   { id: "podcasts", label: "Tech Era Podcasts" },
   { id: "community", label: "Community & Tools" },
@@ -150,11 +151,13 @@ function renderHighlights() {
 
 function renderCategories() {
   const items = state.edition?.items || [];
+  const skillsCount = (state.edition?.communitySkills || []).length;
   const strip = $("category-strip");
   strip.innerHTML = CATEGORIES.map((cat) => {
-    const count = cat.id === "all" ? items.length : items.filter((i) => i.category === cat.id).length;
+    const liveCount = cat.id === "all" ? items.length : items.filter((i) => i.category === cat.id).length;
+    const displayCount = cat.id === "skills" ? liveCount + skillsCount : liveCount;
     const active = state.category === cat.id ? "active" : "";
-    return `<button data-cat="${cat.id}" class="pill-btn ${active}">${escapeHtml(cat.label)} (${count})</button>`;
+    return `<button data-cat="${cat.id}" class="pill-btn ${active}">${escapeHtml(cat.label)} (${displayCount})</button>`;
   }).join("");
 
   strip.querySelectorAll("button").forEach((btn) => {
@@ -431,6 +434,112 @@ function attachCardHandlers() {
   });
 }
 
+function getFilteredSkills() {
+  const list = state.edition?.communitySkills || [];
+  const q = state.query.trim().toLowerCase();
+  return list.filter((sk) => {
+    if (state.trust !== "all" && sk.trust !== state.trust) return false;
+    if (state.savedOnly && !state.saved.has(`skill:${sk.id}`)) return false;
+    if (q) {
+      const hay = [sk.name, sk.repo, sk.summary, sk.bestFor, sk.installCommands, (sk.agents || []).join(" ")]
+        .join(" ")
+        .toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function renderSkillsDirectory() {
+  const mount = $("skills-directory");
+  const showDirectory = state.category === "skills" || state.query.trim() !== "";
+  if (!showDirectory) {
+    mount.classList.add("hidden");
+    mount.innerHTML = "";
+    return 0;
+  }
+
+  const skills = getFilteredSkills();
+  if (!skills.length) {
+    mount.classList.add("hidden");
+    mount.innerHTML = "";
+    return 0;
+  }
+
+  mount.classList.remove("hidden");
+  mount.innerHTML = `
+    <div class="skills-head">
+      <div>
+        <h2>Popular Community Agent Skills &amp; Frameworks</h2>
+        <p class="subtitle">Verified SKILL.md packs used across Claude Code, Antigravity, Codex, and Cursor — 1-click install commands</p>
+      </div>
+      <span class="mono-tag">${skills.length} skill pack${skills.length === 1 ? "" : "s"}</span>
+    </div>
+    <div class="skills-grid">
+      ${skills
+        .map((sk) => {
+          const saveKey = `skill:${sk.id}`;
+          const isSaved = state.saved.has(saveKey);
+          return `
+            <article class="skill-card">
+              <div class="card-meta">
+                <div class="badge-group">
+                  <span class="badge badge-${sk.trust}">${trustLabel(sk.trust)}</span>
+                  <span class="mono-tag">★ ${escapeHtml(sk.stars)}</span>
+                  <span class="mono-tag">${escapeHtml(sk.license)}</span>
+                </div>
+                <button data-action="save-skill" data-id="${escapeHtml(saveKey)}" class="pill-btn ${isSaved ? "active" : ""}">
+                  ${isSaved ? "★ Saved" : "☆ Save"}
+                </button>
+              </div>
+              <h3 class="skill-title">
+                <a href="${escapeHtml(sk.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(sk.name)}</a>
+                <span class="mono-stat">(${escapeHtml(sk.repo)})</span>
+              </h3>
+              <p class="card-prose">${escapeHtml(sk.summary)}</p>
+              <p class="skill-best"><strong>Best for:</strong> ${escapeHtml(sk.bestFor)}</p>
+              <div class="agent-pills">
+                ${(sk.agents || []).map((a) => `<span class="mono-tag">${escapeHtml(a)}</span>`).join("")}
+              </div>
+              <div class="cmd-wrap">
+                <div class="cmd-head">
+                  <span class="card-label">Install Commands</span>
+                  <button data-copy-skill="${escapeHtml(sk.id)}" class="link-btn">Copy</button>
+                </div>
+                <pre class="cmd-pre">${escapeHtml(sk.installCommands)}</pre>
+              </div>
+            </article>
+          `;
+        })
+        .join("")}
+    </div>
+  `;
+
+  mount.querySelectorAll("[data-copy-skill]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const sk = (state.edition?.communitySkills || []).find((s) => s.id === btn.dataset.copySkill);
+      if (sk) navigator.clipboard.writeText(sk.installCommands).then(() => showToast(`Copied ${sk.name} install commands`));
+    });
+  });
+
+  mount.querySelectorAll("[data-action='save-skill']").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.id;
+      if (state.saved.has(id)) {
+        state.saved.delete(id);
+        showToast("Removed skill from saved");
+      } else {
+        state.saved.add(id);
+        showToast("Saved skill pack");
+      }
+      persistState();
+      render();
+    });
+  });
+
+  return skills.length;
+}
+
 function render() {
   if (!state.edition) return;
   renderCategories();
@@ -438,6 +547,7 @@ function render() {
   renderAudit();
 
   const items = getFilteredItems();
+  const renderedSkillsCount = renderSkillsDirectory();
   const totalInEdition = state.edition.items.length;
 
   $("saved-count").textContent = String(state.saved.size);
@@ -452,9 +562,12 @@ function render() {
     state.savedOnly;
   $("btn-reset-filters").classList.toggle("hidden", !hasFilter);
   $("btn-saved-only").classList.toggle("active", state.savedOnly);
-  $("results-meta").textContent = hasFilter
-    ? `Showing ${items.length} of ${totalInEdition} updates (${state.edition.editionDate})`
-    : `Showing all ${totalInEdition} updates for ${state.edition.editionDate}`;
+  $("results-meta").textContent =
+    state.category === "skills"
+      ? `Showing ${items.length} fresh 24h skill update${items.length === 1 ? "" : "s"} + ${renderedSkillsCount} community skill packs`
+      : hasFilter
+        ? `Showing ${items.length} of ${totalInEdition} updates (${state.edition.editionDate})${renderedSkillsCount ? ` + ${renderedSkillsCount} matching skill packs` : ""}`
+        : `Showing all ${totalInEdition} updates for ${state.edition.editionDate}`;
 
   $("btn-mode-scroll").classList.toggle("active", state.mode === "scroll");
   $("btn-mode-briefing").classList.toggle("active", state.mode === "briefing");
@@ -464,7 +577,7 @@ function render() {
   const container = $("feed-container");
   const empty = $("empty-state");
 
-  if (!items.length) {
+  if (!items.length && renderedSkillsCount === 0) {
     container.innerHTML = "";
     empty.classList.remove("hidden");
     updateNavCounter(0);
@@ -472,8 +585,9 @@ function render() {
   }
 
   empty.classList.add("hidden");
-  container.innerHTML =
-    state.mode === "scroll"
+  container.innerHTML = !items.length
+    ? ""
+    : state.mode === "scroll"
       ? items.map((item, idx) => renderScrollCard(item, idx, items.length)).join("")
       : renderBriefing(items);
 

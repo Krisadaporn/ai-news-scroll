@@ -1,3 +1,4 @@
+import { COMMUNITY_SKILLS } from "./skills";
 import type { DailyEdition } from "./types";
 
 export const SEED_EDITION: DailyEdition = {
@@ -454,6 +455,7 @@ export const SEED_EDITION: DailyEdition = {
       ],
     },
   ],
+  communitySkills: COMMUNITY_SKILLS,
   quietAreas: [
     "New Frontier Model Releases: None from Anthropic or OpenAI in the past 24h.",
     "OpenAI API Changelog: No new entries Dec 8–9 (latest: Dec 6 Java SDK 5.0).",

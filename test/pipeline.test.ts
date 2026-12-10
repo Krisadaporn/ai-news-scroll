@@ -157,12 +157,17 @@ describe("Cloudflare Worker API endpoints", () => {
     passThroughOnException: () => {},
   } as unknown as ExecutionContext;
 
-  it("serves seeded edition from GET /api/news when KV is empty", async () => {
+  it("serves seeded edition and communitySkills from GET /api/news when KV is empty", async () => {
     const res = await worker.fetch(new Request("https://example.workers.dev/api/news"), {}, dummyCtx);
     expect(res.status).toBe(200);
-    const json = (await res.json()) as { editionDate: string; items: unknown[] };
+    const json = (await res.json()) as {
+      editionDate: string;
+      items: unknown[];
+      communitySkills: Array<{ repo: string }>;
+    };
     expect(json.editionDate).toBe("2026-12-09");
     expect(json.items.length).toBeGreaterThan(10);
+    expect(json.communitySkills.some((s) => s.repo === "obra/superpowers")).toBe(true);
   });
 
   it("serves health metadata from GET /api/health", async () => {
