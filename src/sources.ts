@@ -33,28 +33,22 @@ export const GITHUB_RELEASE_TARGETS: GithubRepoTarget[] = [
     installCmd: (tag) => `pip install -U anthropic==${tag.replace(/^v/, "")}`,
   },
   {
-    repo: "anthropics/anthropic-sdk-typescript",
-    product: "Anthropic TypeScript SDK",
-    category: "anthropic",
-    installCmd: (tag) => `npm install @anthropic-ai/sdk@${tag.replace(/^v/, "")}`,
-  },
-  {
     repo: "openai/codex",
     product: "OpenAI Codex CLI",
     category: "openai",
     installCmd: (tag) => `npm install -g @openai/codex@${tag.replace(/^rust-v|^v/, "")}`,
   },
   {
-    repo: "openai/openai-node",
-    product: "OpenAI Node SDK",
-    category: "openai",
-    installCmd: (tag) => `npm install openai@${tag.replace(/^v/, "")}`,
+    repo: "google-antigravity/antigravity-cli",
+    product: "Google Antigravity CLI",
+    category: "antigravity",
+    installCmd: () => "agy --version",
   },
   {
-    repo: "openai/openai-python",
-    product: "OpenAI Python SDK",
-    category: "openai",
-    installCmd: (tag) => `pip install -U openai==${tag.replace(/^v/, "")}`,
+    repo: "google-antigravity/antigravity-sdk-python",
+    product: "Antigravity Python SDK",
+    category: "antigravity",
+    installCmd: (tag) => `pip install -U antigravity-sdk==${tag.replace(/^v/, "")}`,
   },
   {
     repo: "modelcontextprotocol/go-sdk",
@@ -73,11 +67,6 @@ export const GITHUB_RELEASE_TARGETS: GithubRepoTarget[] = [
     product: "MCP Python SDK",
     category: "mcp",
     installCmd: (tag) => `pip install -U mcp==${tag.replace(/^v/, "")}`,
-  },
-  {
-    repo: "modelcontextprotocol/servers",
-    product: "MCP Reference Servers",
-    category: "mcp",
   },
   {
     repo: "modelcontextprotocol/inspector",
@@ -115,6 +104,20 @@ export const RSS_FEED_TARGETS: FeedTarget[] = [
     trust: "official",
   },
   {
+    name: "Google Developers Blog RSS",
+    url: "https://blog.google/technology/developers/rss/",
+    product: "Google Antigravity & Dev",
+    category: "antigravity",
+    trust: "official",
+  },
+  {
+    name: "Google AI Blog RSS",
+    url: "https://blog.google/technology/ai/rss/",
+    product: "Google AI & Antigravity",
+    category: "antigravity",
+    trust: "official",
+  },
+  {
     name: "Claude Status Feed",
     url: "https://status.claude.com/history.atom",
     product: "Claude Status",
@@ -148,7 +151,60 @@ export const RSS_FEED_TARGETS: FeedTarget[] = [
     product: "Security Threat Intel",
     category: "devops",
     trust: "community",
-    keywordFilter: /\b(ai|llm|claude|openai|codex|mcp|agent|prompt injection|terraform|hashicorp|kubernetes|github|ci\/cd|supply chain|cryptography)\b/i,
+    keywordFilter:
+      /\b(ai|llm|claude|openai|codex|antigravity|mcp|agent|prompt injection|terraform|hashicorp|kubernetes|github|ci\/cd|supply chain|cryptography)\b/i,
+  },
+];
+
+interface PodcastTarget {
+  name: string;
+  url: string;
+  show: string;
+  focusTag: string;
+}
+
+export const PODCAST_FEED_TARGETS: PodcastTarget[] = [
+  {
+    name: "Podcast: Latent Space",
+    url: "https://api.substack.com/feed/podcast/1084089.rss",
+    show: "Latent Space (AI Engineering)",
+    focusTag: "AI Engineering",
+  },
+  {
+    name: "Podcast: Dwarkesh Podcast",
+    url: "https://www.dwarkesh.com/feed",
+    show: "Dwarkesh Podcast",
+    focusTag: "Frontier AI",
+  },
+  {
+    name: "Podcast: Hard Fork (NYT)",
+    url: "https://feeds.simplecast.com/6HKOhNgS",
+    show: "Hard Fork",
+    focusTag: "Tech Era",
+  },
+  {
+    name: "Podcast: Practical AI",
+    url: "https://practicalai.show/rss",
+    show: "Practical AI",
+    focusTag: "Applied AI",
+  },
+  {
+    name: "Podcast: No Priors",
+    url: "https://feeds.megaphone.fm/nopriors",
+    show: "No Priors (AI & Startups)",
+    focusTag: "AI Builders",
+  },
+  {
+    name: "Podcast: The Changelog",
+    url: "https://changelog.com/podcast/feed",
+    show: "The Changelog",
+    focusTag: "Software Dev",
+  },
+  {
+    name: "Podcast: Syntax.fm",
+    url: "https://feed.syntax.fm/rss",
+    show: "Syntax.fm",
+    focusTag: "Web & Dev Tooling",
   },
 ];
 
@@ -156,12 +212,11 @@ const HN_QUERIES = [
   { query: "Claude Code", category: "community" as CategoryId, minPoints: 10 },
   { query: "OpenAI Codex", category: "community" as CategoryId, minPoints: 10 },
   { query: "Anthropic Claude", category: "community" as CategoryId, minPoints: 20 },
+  { query: "Google Antigravity OR Antigravity IDE OR antigravity-cli", category: "antigravity" as CategoryId, minPoints: 3 },
   { query: "Model Context Protocol MCP", category: "mcp" as CategoryId, minPoints: 10 },
   { query: "Show HN Claude OR Codex OR MCP", category: "community" as CategoryId, minPoints: 5 },
   { query: "Kubernetes OR Terraform AI", category: "devops" as CategoryId, minPoints: 15 },
 ];
-
-const REDDIT_SUBREDDITS = ["ClaudeAI", "ClaudeCode", "OpenAI", "LocalLLaMA"];
 
 async function fetchWithTimeout(url: string, init: RequestInit = {}, timeoutMs = 8000): Promise<Response> {
   const controller = new AbortController();
@@ -182,12 +237,45 @@ export function stripHtml(input: string): string {
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
+    .replace(/&#8217;/g, "'")
+    .replace(/&#8220;|&#8221;/g, '"')
     .replace(/\s+/g, " ")
     .trim();
 }
 
-export function parseRssOrAtom(xml: string): Array<{ title: string; link: string; summary: string; publishedAt: string }> {
-  const entries: Array<{ title: string; link: string; summary: string; publishedAt: string }> = [];
+export function formatDuration(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const clean = raw.trim();
+  if (!clean) return undefined;
+  if (/^\d+$/.test(clean)) {
+    const totalSec = Number(clean);
+    if (!Number.isFinite(totalSec) || totalSec <= 0) return undefined;
+    const h = Math.floor(totalSec / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    return h > 0 ? `${h}h ${m}m` : `${Math.max(1, m)}m`;
+  }
+  const parts = clean.split(":").map((p) => Number(p));
+  if (parts.length === 3 && parts.every(Number.isFinite)) {
+    const [h, m] = parts;
+    return h > 0 ? `${h}h ${m}m` : `${m}m`;
+  }
+  if (parts.length === 2 && parts.every(Number.isFinite)) {
+    return `${parts[0]}m`;
+  }
+  return clean;
+}
+
+export interface ParsedFeedEntry {
+  title: string;
+  link: string;
+  summary: string;
+  publishedAt: string;
+  audioUrl?: string;
+  duration?: string;
+}
+
+export function parseRssOrAtom(xml: string): ParsedFeedEntry[] {
+  const entries: ParsedFeedEntry[] = [];
 
   const blocks = xml.match(/<(item|entry)\b[\s\S]*?<\/\1>/gi) ?? [];
   for (const block of blocks.slice(0, 15)) {
@@ -200,12 +288,19 @@ export function parseRssOrAtom(xml: string): Array<{ title: string; link: string
     if (atomLink) link = atomLink[1].trim();
     else if (rssLink) link = stripHtml(rssLink[1]);
 
+    const encMatch = block.match(/<enclosure[^>]+url=["']([^"']+)["'][^>]*>/i);
+    const audioUrl = encMatch ? encMatch[1].replace(/&amp;/g, "&").trim() : undefined;
+    if (!link && audioUrl) link = audioUrl;
+
+    const durMatch = block.match(/<itunes:duration[^>]*>([\s\S]*?)<\/itunes:duration>/i);
+    const duration = durMatch ? formatDuration(stripHtml(durMatch[1])) : undefined;
+
     const dateMatch = block.match(/<(pubDate|published|updated)[^>]*>([\s\S]*?)<\/\1>/i);
     const rawDate = dateMatch ? stripHtml(dateMatch[2]) : "";
     const parsedDate = rawDate ? new Date(rawDate) : null;
     if (!title || !link || !parsedDate || Number.isNaN(parsedDate.getTime())) continue;
 
-    const descMatch = block.match(/<(description|summary|content)[^>]*>([\s\S]*?)<\/\1>/i);
+    const descMatch = block.match(/<(description|summary|content:encoded|content|itunes:summary)[^>]*>([\s\S]*?)<\/\1>/i);
     const summary = descMatch ? stripHtml(descMatch[2]).slice(0, 750) : title;
 
     entries.push({
@@ -213,6 +308,8 @@ export function parseRssOrAtom(xml: string): Array<{ title: string; link: string
       link,
       summary,
       publishedAt: parsedDate.toISOString(),
+      audioUrl,
+      duration,
     });
   }
   return entries;
@@ -245,7 +342,10 @@ async function fetchGithubReleasesAtom(
           status: res.status === 403 || res.status === 429 ? "blocked" : "error",
           httpStatus: res.status,
           itemsFound: 0,
-          note: `Atom feed HTTP ${res.status}`,
+          note:
+            res.status === 429 || res.status === 403
+              ? "GitHub rate-limited unauthenticated Worker IP; add GITHUB_TOKEN secret."
+              : `Atom feed HTTP ${res.status}`,
         },
       };
     }
@@ -257,7 +357,6 @@ async function fetchGithubReleasesAtom(
     for (const entry of entries) {
       const tag = extractTagFromGithubUrl(entry.link, entry.title);
       const isPre = /(alpha|beta|rc|pre)/i.test(tag);
-      // Skip noisy repeated alpha cuts if we already have multiple pre-releases from same repo
       if (isPre && candidates.some((c) => c.trust === "experimental")) continue;
 
       candidates.push({
@@ -305,8 +404,6 @@ async function fetchGithubReleases(
   windowStartMs: number,
   env: Env
 ): Promise<{ candidates: RawCandidate[]; audit: SourceAudit }> {
-  // Without GITHUB_TOKEN, shared Cloudflare Worker IPs hit api.github.com 60 req/hr limit quickly.
-  // Use GitHub's public releases.atom feed directly (no API rate limit); use JSON API when GITHUB_TOKEN is set.
   if (!env.GITHUB_TOKEN) {
     return fetchGithubReleasesAtom(target, windowStartMs);
   }
@@ -465,6 +562,73 @@ async function fetchRssFeed(
   }
 }
 
+async function fetchPodcastFeed(
+  target: PodcastTarget,
+  podcastWindowStartMs: number
+): Promise<{ candidates: RawCandidate[]; audit: SourceAudit }> {
+  try {
+    const res = await fetchWithTimeout(target.url, {
+      headers: { "User-Agent": "ai-news-scroll-worker/1.0" },
+    });
+    if (!res.ok) {
+      return {
+        candidates: [],
+        audit: {
+          name: target.name,
+          url: target.url,
+          status: res.status === 403 || res.status === 429 ? "blocked" : "error",
+          httpStatus: res.status,
+          itemsFound: 0,
+          note: `HTTP ${res.status}`,
+        },
+      };
+    }
+
+    const xml = await res.text();
+    const episodes = parseRssOrAtom(xml)
+      .filter((e) => Date.parse(e.publishedAt) >= podcastWindowStartMs)
+      .slice(0, 2); // Up to 2 latest episodes per show in the 7-day window
+
+    const candidates: RawCandidate[] = episodes.map((ep) => ({
+      sourceName: target.show,
+      sourceKind: "podcast",
+      trust: "community",
+      defaultCategory: "podcasts",
+      product: target.show,
+      title: ep.title,
+      summary: ep.summary,
+      url: ep.link,
+      publishedAt: ep.publishedAt,
+      audioUrl: ep.audioUrl,
+      duration: ep.duration,
+      extraTags: ["Podcast", target.focusTag],
+    }));
+
+    return {
+      candidates,
+      audit: {
+        name: target.name,
+        url: target.url,
+        status: "ok",
+        httpStatus: res.status,
+        itemsFound: candidates.length,
+        note: candidates.length === 0 ? "No episodes in 7-day window" : "7-day podcast window",
+      },
+    };
+  } catch (err) {
+    return {
+      candidates: [],
+      audit: {
+        name: target.name,
+        url: target.url,
+        status: "error",
+        itemsFound: 0,
+        note: err instanceof Error ? err.message : "Fetch error",
+      },
+    };
+  }
+}
+
 async function fetchHackerNews(
   windowStartMs: number
 ): Promise<{ candidates: RawCandidate[]; audit: SourceAudit }> {
@@ -527,117 +691,47 @@ async function fetchHackerNews(
   };
 }
 
-async function fetchRedditSubreddit(
-  sub: string,
-  windowStartMs: number
-): Promise<{ candidates: RawCandidate[]; audit: SourceAudit }> {
-  const url = `https://www.reddit.com/r/${sub}/new.json?limit=15`;
-  try {
-    const res = await fetchWithTimeout(url, {
-      headers: { "User-Agent": "ai-news-scroll-worker/1.0 (daily developer digest)" },
-    });
-    if (!res.ok) {
-      return {
-        candidates: [],
-        audit: {
-          name: `Reddit: r/${sub}`,
-          url: `https://www.reddit.com/r/${sub}/`,
-          status: res.status === 403 || res.status === 429 ? "blocked" : "error",
-          httpStatus: res.status,
-          itemsFound: 0,
-          note: res.status === 403 ? "Reddit blocks unauthenticated cloud/Worker IPs" : `HTTP ${res.status}`,
-        },
-      };
-    }
-
-    const json = (await res.json()) as {
-      data?: {
-        children?: Array<{
-          data?: {
-            title?: string;
-            selftext?: string;
-            permalink?: string;
-            created_utc?: number;
-            ups?: number;
-            num_comments?: number;
-          };
-        }>;
-      };
-    };
-
-    const candidates: RawCandidate[] = [];
-    for (const child of json.data?.children ?? []) {
-      const post = child.data;
-      if (!post?.title || !post.permalink || !post.created_utc) continue;
-      const pubMs = post.created_utc * 1000;
-      if (pubMs < windowStartMs || (post.ups ?? 0) < 25) continue;
-
-      const text = (post.selftext || "").replace(/\s+/g, " ").trim().slice(0, 420);
-      candidates.push({
-        sourceName: `Reddit: r/${sub}`,
-        sourceKind: "reddit",
-        trust: "community",
-        defaultCategory: "community",
-        product: `r/${sub}`,
-        title: post.title,
-        summary: text || `High-engagement community post on r/${sub} (${post.ups ?? 0} upvotes, ${post.num_comments ?? 0} comments).`,
-        url: `https://www.reddit.com${post.permalink}`,
-        publishedAt: new Date(pubMs).toISOString(),
-        score: post.ups ?? 0,
-        extraTags: [`r/${sub}`, "Community"],
-      });
-    }
-
-    return {
-      candidates,
-      audit: {
-        name: `Reddit: r/${sub}`,
-        url: `https://www.reddit.com/r/${sub}/`,
-        status: "ok",
-        httpStatus: res.status,
-        itemsFound: candidates.length,
-      },
-    };
-  } catch (err) {
-    return {
-      candidates: [],
-      audit: {
-        name: `Reddit: r/${sub}`,
-        url: `https://www.reddit.com/r/${sub}/`,
-        status: "blocked",
-        itemsFound: 0,
-        note: err instanceof Error ? err.message : "Blocked or unreachable from Worker",
-      },
-    };
-  }
-}
-
 export async function collectAllSources(
   windowStartMs: number,
   env: Env
 ): Promise<{ candidates: RawCandidate[]; audits: SourceAudit[] }> {
-  const [ghResults, rssResults, hnResult, redditResults] = await Promise.all([
+  const podcastDays = Math.max(1, Number(env.PODCAST_WINDOW_DAYS || "7") || 7);
+  const podcastWindowStartMs = Date.now() - podcastDays * 24 * 3600 * 1000;
+
+  // Total outbound subrequests: 13 GitHub + 8 RSS + 7 Podcasts + 7 HN = 35 (well below CF Workers 50 limit)
+  const [ghResults, rssResults, podcastResults, hnResult] = await Promise.all([
     Promise.all(GITHUB_RELEASE_TARGETS.map((t) => fetchGithubReleases(t, windowStartMs, env))),
     Promise.all(RSS_FEED_TARGETS.map((t) => fetchRssFeed(t, windowStartMs))),
+    Promise.all(PODCAST_FEED_TARGETS.map((t) => fetchPodcastFeed(t, podcastWindowStartMs))),
     fetchHackerNews(windowStartMs),
-    Promise.all(REDDIT_SUBREDDITS.map((s) => fetchRedditSubreddit(s, windowStartMs))),
   ]);
 
   const candidates: RawCandidate[] = [];
   const audits: SourceAudit[] = [];
 
-  for (const r of [...ghResults, ...rssResults, hnResult, ...redditResults]) {
+  for (const r of [...ghResults, ...rssResults, ...podcastResults, hnResult]) {
     candidates.push(...r.candidates);
     audits.push(r.audit);
   }
 
-  audits.push({
-    name: "X (Twitter)",
-    url: "https://x.com/",
-    status: "blocked",
-    itemsFound: 0,
-    note: "Direct unauthenticated crawling of X is unsupported; vendor X announcements are covered via official RSS, GitHub, and HN.",
-  });
+  // Disclose platforms that block unauthenticated Worker egress without wasting subrequests
+  audits.push(
+    {
+      name: "Reddit (r/ClaudeAI, r/ClaudeCode, r/OpenAI, r/LocalLLaMA)",
+      url: "https://www.reddit.com/r/ClaudeAI/",
+      status: "blocked",
+      httpStatus: 403,
+      itemsFound: 0,
+      note: "Reddit blocks unauthenticated cloud/Cloudflare Worker IPs (403).",
+    },
+    {
+      name: "X (Twitter)",
+      url: "https://x.com/",
+      status: "blocked",
+      itemsFound: 0,
+      note: "Direct unauthenticated crawling of X is unsupported; vendor updates covered via RSS, GitHub & HN.",
+    }
+  );
 
   return { candidates, audits };
 }

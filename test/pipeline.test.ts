@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import worker from "../src/index";
 import { buildDailyEdition, classifyCandidate, deduplicateCandidates } from "../src/pipeline";
-import { parseRssOrAtom } from "../src/sources";
+import { formatDuration, parseRssOrAtom } from "../src/sources";
 import type { RawCandidate } from "../src/types";
 
-describe("RSS / Atom parsing", () => {
+describe("RSS / Atom & Podcast parsing", () => {
   it("parses Atom entries with href links and CDATA summaries", () => {
     const atom = `<?xml version="1.0" encoding="utf-8"?>
       <feed xmlns="http://www.w3.org/2005/Atom">
@@ -20,6 +20,27 @@ describe("RSS / Atom parsing", () => {
     expect(parsed[0].title).toBe("Claude iOS Purchases Incident Resolved");
     expect(parsed[0].link).toBe("https://status.claude.com/incidents/123");
     expect(parsed[0].summary).toBe("Resolved upstream issue.");
+  });
+
+  it("parses podcast RSS audio enclosure URLs and itunes:duration", () => {
+    const rss = `<?xml version="1.0" encoding="UTF-8"?>
+      <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+        <channel>
+          <item>
+            <title>Inside Agentic Coding in 2026</title>
+            <link>https://latent.space/p/agentic-2026</link>
+            <pubDate>Tue, 08 Dec 2026 16:00:00 GMT</pubDate>
+            <description><![CDATA[<p>Deep dive into coding agents.</p>]]></description>
+            <enclosure url="https://cdn.example.com/ep123.mp3" type="audio/mpeg" length="42000" />
+            <itunes:duration>4320</itunes:duration>
+          </item>
+        </channel>
+      </rss>`;
+    const parsed = parseRssOrAtom(rss);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0].audioUrl).toBe("https://cdn.example.com/ep123.mp3");
+    expect(parsed[0].duration).toBe("1h 12m");
+    expect(formatDuration("00:54:10")).toBe("54m");
   });
 });
 

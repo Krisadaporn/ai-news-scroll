@@ -15,6 +15,7 @@
   },
   "vars": {
     "WINDOW_HOURS": "24",
+    "PODCAST_WINDOW_DAYS": "7",
     "CRON_SCHEDULE_LABEL": "Daily at 14:00 UTC (06:00 PT)"
   },
   // Wrangler 4 automatically provisions this KV namespace on first deploy

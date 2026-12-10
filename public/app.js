@@ -3,7 +3,9 @@ const CATEGORIES = [
   { id: "executive", label: "Executive Summary" },
   { id: "anthropic", label: "Official Anthropic" },
   { id: "openai", label: "Official OpenAI" },
+  { id: "antigravity", label: "Antigravity & Google" },
   { id: "mcp", label: "MCP / Plugins / Hooks" },
+  { id: "podcasts", label: "Tech Era Podcasts" },
   { id: "community", label: "Community & Tools" },
   { id: "pricing", label: "Pricing & Limits" },
   { id: "breaking", label: "Breaking & Issues" },
@@ -198,6 +200,20 @@ function renderScrollCard(item, idx, total) {
   const isRead = state.read.has(item.id);
   const num = String(idx + 1).padStart(2, "0");
 
+  const audioHtml = item.audioUrl
+    ? `
+      <div class="audio-wrap">
+        <div class="audio-head">
+          <span class="card-label">Listen Inline${item.duration ? ` · ${escapeHtml(item.duration)}` : ""}</span>
+          <a href="${escapeHtml(item.audioUrl)}" target="_blank" rel="noopener noreferrer" class="link-btn">Direct MP3 ↗</a>
+        </div>
+        <audio controls preload="none" class="audio-player" src="${escapeHtml(item.audioUrl)}">
+          Your browser does not support inline audio playback.
+        </audio>
+      </div>
+    `
+    : "";
+
   const cmdHtml = item.commands
     ? `
       <div class="cmd-wrap">
@@ -225,6 +241,7 @@ function renderScrollCard(item, idx, total) {
           <span class="badge badge-${item.priority.toLowerCase()}">${priorityLabel(item.priority)}</span>
           <span class="badge badge-${item.trust}">${trustLabel(item.trust)}</span>
           <span class="mono-tag">${escapeHtml(item.product)}</span>
+          ${item.duration ? `<span class="mono-tag">⏱ ${escapeHtml(item.duration)}</span>` : ""}
         </div>
         <span class="mono-stat">${escapeHtml(item.date)}</span>
       </div>
@@ -232,7 +249,7 @@ function renderScrollCard(item, idx, total) {
       <h2 class="card-title">${escapeHtml(item.title)}</h2>
 
       <div class="card-section">
-        <div class="card-label">What Changed</div>
+        <div class="card-label">${item.category === "podcasts" ? "Episode Summary" : "What Changed"}</div>
         <p class="card-prose">${escapeHtml(item.whatChanged)}</p>
       </div>
 
@@ -241,6 +258,7 @@ function renderScrollCard(item, idx, total) {
         <p class="card-prose">${escapeHtml(item.whyItMatters)}</p>
       </div>
 
+      ${audioHtml}
       ${cmdHtml}
 
       <div class="specs-grid">
@@ -289,7 +307,7 @@ function renderBriefing(items) {
                   <div class="badge-group">
                     <span class="badge badge-${item.priority.toLowerCase()}">${item.priority}</span>
                     <span class="badge badge-${item.trust}">${trustLabel(item.trust)}</span>
-                    <span class="mono-stat">${escapeHtml(item.product)} · ${escapeHtml(item.date)}</span>
+                    <span class="mono-stat">${escapeHtml(item.product)}${item.duration ? ` · ⏱ ${escapeHtml(item.duration)}` : ""} · ${escapeHtml(item.date)}</span>
                   </div>
                   <div class="briefing-title">${escapeHtml(item.title)}</div>
                 </div>
@@ -298,10 +316,11 @@ function renderBriefing(items) {
                 </button>
               </summary>
               <div class="briefing-body">
-                <p><strong>What changed:</strong> ${escapeHtml(item.whatChanged)}</p>
+                <p><strong>${item.category === "podcasts" ? "Summary:" : "What changed:"}</strong> ${escapeHtml(item.whatChanged)}</p>
                 <p><strong>Why it matters:</strong> ${escapeHtml(item.whyItMatters)}</p>
                 <p><strong>How to use:</strong> ${escapeHtml(item.howToUse)}</p>
                 <p><strong>Availability:</strong> ${escapeHtml(item.availability)} · <strong>Prerequisites:</strong> ${escapeHtml(item.prerequisites)}</p>
+                ${item.audioUrl ? `<audio controls preload="none" class="audio-player" src="${escapeHtml(item.audioUrl)}"></audio>` : ""}
                 ${item.commands ? `<pre class="cmd-pre">${escapeHtml(item.commands)}</pre>` : ""}
                 <div class="source-links">
                   ${(item.sources || [])

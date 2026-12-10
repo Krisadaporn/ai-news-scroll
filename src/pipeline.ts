@@ -13,6 +13,7 @@ const BREAKING_RE = /\b(breaking|deprecated|deprecates|removed|shutdown|retir(e|
 const PRICING_RE = /\b(pricing|price|cost|quota|rate limit|usage limit|billing|credits|tier)\b/i;
 const DEVOPS_RE = /\b(kubernetes|k8s|terraform|vault|hashicorp|openshift|sre|ci\/cd|github actions|docker|helm|otel|opentelemetry|self-hosted runner)\b/i;
 const MCP_RE = /\b(mcp|model context protocol|plugin|hook|subagent|skill|slash command)\b/i;
+const ANTIGRAVITY_RE = /\b(antigravity|agy cli|google ai ultra|gemini)\b/i;
 const UNVERIFIED_RE = /\b(rumor|rumour|leaked|unverified|claims?\b.*\bwithout proof)\b/i;
 
 export function normalizeTitle(title: string): string {
@@ -42,6 +43,15 @@ export function classifyCandidate(c: RawCandidate): {
   trust: TrustLevel;
   tags: string[];
 } {
+  if (c.sourceKind === "podcast") {
+    return {
+      category: "podcasts",
+      priority: "P2",
+      trust: "community",
+      tags: [...new Set(["Podcast", ...(c.extraTags ?? [])])].slice(0, 5),
+    };
+  }
+
   const hay = `${c.title} ${c.summary} ${c.product}`;
   let category: CategoryId = c.defaultCategory;
   let trust: TrustLevel = c.trust;
@@ -50,7 +60,9 @@ export function classifyCandidate(c: RawCandidate): {
     trust = "unverified";
   }
 
-  if (DEVOPS_RE.test(hay) && c.sourceKind !== "github_release") {
+  if (ANTIGRAVITY_RE.test(hay) && (c.defaultCategory === "antigravity" || c.defaultCategory === "community")) {
+    category = "antigravity";
+  } else if (DEVOPS_RE.test(hay) && c.sourceKind !== "github_release") {
     category = "devops";
   } else if (c.sourceKind === "rss" && /status/i.test(c.sourceName)) {
     category = "breaking";
@@ -65,7 +77,7 @@ export function classifyCandidate(c: RawCandidate): {
     BREAKING_RE.test(hay) ||
     (c.sourceKind === "github_release" &&
       trust === "official" &&
-      /claude code|codex cli|claude agent sdk/i.test(c.product))
+      /claude code|codex cli|claude agent sdk|antigravity cli/i.test(c.product))
   ) {
     priority = "P0";
   } else if (trust === "official" || (c.score ?? 0) >= 120) {
@@ -81,6 +93,7 @@ export function classifyCandidate(c: RawCandidate): {
   if (MCP_RE.test(hay)) tags.add("MCP / Extensibility");
   if (DEVOPS_RE.test(hay)) tags.add("DevOps");
   if (PRICING_RE.test(hay)) tags.add("Pricing & Limits");
+  if (ANTIGRAVITY_RE.test(hay)) tags.add("Antigravity");
 
   return { category, priority, trust, tags: [...tags].slice(0, 5) };
 }
@@ -154,6 +167,7 @@ export function deduplicateCandidates(candidates: RawCandidate[]): RawCandidate[
     const tokens = significantTokens(c.title);
     if (
       c.sourceKind !== "github_release" &&
+      c.sourceKind !== "podcast" &&
       seenTokenSets.some((s) => isNearDuplicateTitle(tokens, s.tokens))
     ) {
       continue;
@@ -169,6 +183,31 @@ export function deduplicateCandidates(candidates: RawCandidate[]): RawCandidate[
 
 function toNewsItem(c: RawCandidate, idx: number): NewsItem {
   const { category, priority, trust, tags } = classifyCandidate(c);
+
+  if (c.sourceKind === "podcast") {
+    return {
+      id: makeSlug(c.title, idx),
+      category: "podcasts",
+      tags,
+      priority: "P2",
+      trust: "community",
+      date: formatReadableDate(c.publishedAt),
+      publishedAt: c.publishedAt,
+      product: c.product,
+      title: c.title,
+      whatChanged: c.summary,
+      whyItMatters: `Recent tech-era & AI engineering conversation from ${c.product}${c.duration ? ` (${c.duration})` : ""} — high-signal long-form context on models, tooling, and industry shifts.`,
+      howToUse: c.audioUrl
+        ? "Press Play in the inline audio player below or open the episode page for full show notes and transcripts."
+        : "Open the episode link below to listen and read show notes.",
+      availability: "Free public podcast RSS episode (7-day rolling window).",
+      prerequisites: "Audio playback supported directly in browser.",
+      commands: "",
+      audioUrl: c.audioUrl,
+      duration: c.duration,
+      sources: [{ label: `${c.sourceName} Episode`, url: c.url }],
+    };
+  }
 
   const whyItMatters =
     priority === "P0"
@@ -354,7 +393,9 @@ export async function buildDailyEdition(
   };
   checkQuiet("anthropic", "Official Anthropic (Claude Code / SDKs)");
   checkQuiet("openai", "Official OpenAI (Codex / SDKs / Blog)");
+  checkQuiet("antigravity", "Google Antigravity & Google AI Dev");
   checkQuiet("mcp", "MCP SDKs, Servers, Plugins & Hooks");
+  checkQuiet("podcasts", "Tech Era & AI Podcasts (7-day window)");
   checkQuiet("pricing", "Pricing & Usage Limit Changes");
   checkQuiet("breaking", "Breaking Changes & Status Incidents");
   checkQuiet("devops", "DevOps Spotlight (Kubernetes / Terraform / SRE)");

@@ -2,8 +2,10 @@ export type CategoryId =
   | "executive"
   | "anthropic"
   | "openai"
+  | "antigravity"
   | "mcp"
   | "community"
+  | "podcasts"
   | "pricing"
   | "breaking"
   | "devops";
@@ -33,6 +35,8 @@ export interface NewsItem {
   availability: string;
   prerequisites: string;
   commands: string;
+  audioUrl?: string;
+  duration?: string;
   sources: SourceLink[];
 }
 
@@ -81,7 +85,7 @@ export interface EditionIndexEntry {
 
 export interface RawCandidate {
   sourceName: string;
-  sourceKind: "github_release" | "rss" | "hacker_news" | "reddit";
+  sourceKind: "github_release" | "rss" | "podcast" | "hacker_news" | "reddit";
   trust: TrustLevel;
   defaultCategory: CategoryId;
   product: string;
@@ -91,6 +95,8 @@ export interface RawCandidate {
   url: string;
   publishedAt: string; // ISO-8601
   suggestedCommand?: string;
+  audioUrl?: string;
+  duration?: string;
   extraTags?: string[];
   score?: number;
 }
@@ -99,6 +105,7 @@ export interface Env {
   NEWS_KV?: KVNamespace;
   ASSETS?: Fetcher;
   WINDOW_HOURS?: string;
+  PODCAST_WINDOW_DAYS?: string;
   CRON_SCHEDULE_LABEL?: string;
   GITHUB_TOKEN?: string;
   ADMIN_TOKEN?: string;
