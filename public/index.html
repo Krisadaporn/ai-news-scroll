@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=4" />
+  <link rel="stylesheet" href="/styles.css?v=5" />
 </head>
 <body>
   <!-- Top Reading Progress Rail -->
@@ -148,14 +148,27 @@
       </div>
     </section>
 
-    <!-- Results & Shortcuts Strip -->
+    <!-- Results, Unread Cleanup & Shortcuts Strip -->
     <div class="status-bar">
-      <div id="results-meta" class="mono-stat">Loading feed…</div>
+      <div class="status-left">
+        <div class="segmented compact-seg" role="group" aria-label="Read visibility">
+          <button id="btn-filter-unread" class="seg-btn active" title="Hide items you already read (U)">
+            Unread (<span id="unread-count">0</span>)
+          </button>
+          <button id="btn-filter-all-read" class="seg-btn" title="Show both unread and read items (U)">
+            All
+          </button>
+        </div>
+        <button id="btn-mark-all-read" class="link-btn" title="Clear all currently visible unread items">
+          Mark all read
+        </button>
+        <span id="results-meta" class="mono-stat">Loading feed…</span>
+      </div>
       <div class="shortcut-hints" aria-hidden="true">
+        <span>Swipe ← clear</span>
         <span><kbd>J</kbd><kbd>K</kbd> Scroll</span>
-        <span><kbd>B</kbd> Save</span>
-        <span><kbd>M</kbd> Read</span>
-        <span><kbd>V</kbd> View</span>
+        <span><kbd>M</kbd> Done</span>
+        <span><kbd>U</kbd> Unread</span>
         <a href="/api/feed.json" target="_blank" rel="noopener noreferrer" class="feed-link">JSON ↗</a>
       </div>
     </div>
@@ -166,11 +179,15 @@
     <!-- Curated Community Skills Directory -->
     <section id="skills-directory" class="skills-directory hidden" aria-label="Popular Community Agent Skills"></section>
 
-    <!-- Empty Filter State -->
+    <!-- Empty / All Caught Up State -->
     <div id="empty-state" class="empty-state hidden">
-      <p class="empty-title">No matching items in this view</p>
-      <p class="empty-sub">Adjust your search or filters to see all verified updates and community skill packs.</p>
-      <button id="btn-empty-reset" class="primary-btn">Reset all filters</button>
+      <p id="empty-title" class="empty-title">No matching items in this view</p>
+      <p id="empty-sub" class="empty-sub">Adjust your search or filters to see all verified updates and community skill packs.</p>
+      <div class="empty-actions">
+        <button id="btn-empty-show-read" class="primary-btn hidden">Show Read Items</button>
+        <button id="btn-empty-reset-read" class="icon-pill hidden">Reset Read History</button>
+        <button id="btn-empty-reset" class="primary-btn">Reset all filters</button>
+      </div>
     </div>
 
     <!-- Coverage Limitations & Live Source Audit (Collapsible for cleanliness) -->
@@ -208,8 +225,11 @@
     <button id="btn-scroll-top" class="nav-pill-btn muted" title="Back to top">Top</button>
   </nav>
 
-  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite">
+    <span id="toast-msg"></span>
+    <button id="toast-undo" class="toast-undo hidden">Undo</button>
+  </div>
 
-  <script src="/app.js?v=4" defer></script>
+  <script src="/app.js?v=5" defer></script>
 </body>
 </html>

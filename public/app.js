@@ -17,6 +17,7 @@ const STORAGE_SAVED = "ai_dev_signal_saved_v1";
 const STORAGE_READ = "ai_dev_signal_read_v1";
 const STORAGE_THEME = "ai_dev_signal_theme_v1";
 const STORAGE_HERO = "ai_dev_signal_hero_collapsed_v1";
+const STORAGE_HIDE_READ = "ai_dev_signal_hide_read_v1";
 
 const state = {
   edition: null,
@@ -28,6 +29,7 @@ const state = {
   priority: "all",
   query: "",
   savedOnly: false,
+  hideRead: localStorage.getItem(STORAGE_HIDE_READ) !== "0", // Default ON: clean out read items
   drawerOpen: false,
   highlightsOpen: localStorage.getItem(STORAGE_HERO) !== "1",
   saved: new Set(JSON.parse(localStorage.getItem(STORAGE_SAVED) || "[]")),
@@ -37,6 +39,7 @@ const state = {
 
 const $ = (id) => document.getElementById(id);
 let observer = null;
+let undoHandler = null;
 
 function initTheme() {
   const saved = localStorage.getItem(STORAGE_THEME);
@@ -55,14 +58,22 @@ function toggleTheme() {
 function persistState() {
   localStorage.setItem(STORAGE_SAVED, JSON.stringify([...state.saved]));
   localStorage.setItem(STORAGE_READ, JSON.stringify([...state.read]));
+  localStorage.setItem(STORAGE_HIDE_READ, state.hideRead ? "1" : "0");
 }
 
-function showToast(msg) {
+function showToast(msg, onUndo = null) {
   const el = $("toast");
-  el.textContent = msg;
+  const msgEl = $("toast-msg");
+  const undoBtn = $("toast-undo");
+  msgEl.textContent = msg;
+  undoHandler = onUndo;
+  undoBtn.classList.toggle("hidden", !onUndo);
   el.classList.add("show");
   clearTimeout(window.__toastTimer);
-  window.__toastTimer = setTimeout(() => el.classList.remove("show"), 1900);
+  window.__toastTimer = setTimeout(() => {
+    el.classList.remove("show");
+    undoHandler = null;
+  }, onUndo ? 4200 : 1900);
 }
 
 function escapeHtml(str) {
@@ -96,10 +107,6 @@ function formatWindow(startIso, endIso) {
   }
 }
 
-/**
- * Formats bullet-separated changelog text (` • `) into crisp <ul> bullets,
- * or renders standard prose cleanly for regular articles.
- */
 function renderFormattedSummary(text) {
   const raw = String(text ?? "").trim();
   const parts = raw
@@ -113,7 +120,7 @@ function renderFormattedSummary(text) {
   return `<p class="card-prose">${escapeHtml(raw)}</p>`;
 }
 
-function getFilteredItems() {
+function getBaseFilteredItems() {
   if (!state.edition) return [];
   const q = state.query.trim().toLowerCase();
   return state.edition.items.filter((item) => {
@@ -137,6 +144,12 @@ function getFilteredItems() {
     }
     return true;
   });
+}
+
+function getFilteredItems() {
+  const base = getBaseFilteredItems();
+  if (!state.hideRead || state.savedOnly) return base;
+  return base.filter((item) => !state.read.has(item.id));
 }
 
 function getFilteredSkills() {
@@ -176,6 +189,54 @@ function activeFilterCount() {
   return count;
 }
 
+function markItemReadWithAnimation(id, cardShellEl = null) {
+  const wasRead = state.read.has(id);
+  if (wasRead) {
+    state.read.delete(id);
+    persistState();
+    render();
+    showToast("Marked unread");
+    return;
+  }
+
+  const commit = () => {
+    state.read.add(id);
+    persistState();
+    render();
+    showToast("Cleared read item", () => {
+      state.read.delete(id);
+      persistState();
+      render();
+    });
+  };
+
+  if (state.hideRead && !state.savedOnly && cardShellEl) {
+    const card = cardShellEl.querySelector(".snap-card");
+    if (card) card.style.transform = "translateX(-108%)";
+    cardShellEl.classList.add("exiting");
+    setTimeout(commit, 190);
+  } else {
+    commit();
+  }
+}
+
+function markVisibleAllRead() {
+  const visible = getFilteredItems().filter((i) => !state.read.has(i.id));
+  if (!visible.length) {
+    showToast("Already caught up");
+    return;
+  }
+  const newlyMarked = visible.map((i) => i.id);
+  newlyMarked.forEach((id) => state.read.add(id));
+  persistState();
+  render();
+  showToast(`Cleared ${newlyMarked.length} item${newlyMarked.length === 1 ? "" : "s"}`, () => {
+    newlyMarked.forEach((id) => state.read.delete(id));
+    persistState();
+    render();
+  });
+}
+
 function renderEditionSelector() {
   const sel = $("edition-select");
   if (!state.editionsList.length) {
@@ -194,7 +255,8 @@ function renderEditionSelector() {
 function renderHighlights() {
   const ed = state.edition;
   if (!ed) return;
-  $("edition-date-pill").textContent = `${ed.editionDate} · ${ed.stats.totalItems} updates`;
+  const unreadTotal = ed.items.filter((i) => !state.read.has(i.id)).length;
+  $("edition-date-pill").textContent = `${ed.editionDate} · ${unreadTotal} unread`;
   $("edition-subtitle").textContent = `${formatWindow(ed.windowStart, ed.windowEnd)} · ${ed.cronSchedule}`;
   $("meta-source-mode").textContent = ed.sourceMode === "live" ? (ed.aiEnriched ? "LIVE + AI" : "LIVE") : "SEEDED";
   $("cron-badge").textContent = ed.cronSchedule;
@@ -210,12 +272,13 @@ function renderHighlights() {
 }
 
 function renderCategories() {
-  const items = state.edition?.items || [];
+  const allItems = state.edition?.items || [];
+  const pool = state.hideRead && !state.savedOnly ? allItems.filter((i) => !state.read.has(i.id)) : allItems;
   const skillsCount = (state.edition?.communitySkills || []).length;
   const strip = $("category-strip");
 
   strip.innerHTML = CATEGORIES.map((cat) => {
-    const liveCount = cat.id === "all" ? items.length : items.filter((i) => i.category === cat.id).length;
+    const liveCount = cat.id === "all" ? pool.length : pool.filter((i) => i.category === cat.id).length;
     const displayCount = cat.id === "skills" ? liveCount + skillsCount : liveCount;
     const active = state.category === cat.id ? "active" : "";
     const dotHtml = cat.dot ? `<span class="cat-dot" style="background:${cat.dot}"></span>` : "";
@@ -311,67 +374,70 @@ function renderScrollCard(item, idx, total) {
     : escapeHtml(item.title);
 
   return `
-    <article id="card-${escapeHtml(item.id)}" data-index="${idx}" data-id="${escapeHtml(item.id)}" class="snap-card ${isRead ? "is-read" : ""}">
-      <div class="card-meta">
-        <div class="badge-group">
-          <span class="mono-stat">${num}/${String(total).padStart(2, "0")}</span>
-          <span class="badge badge-${item.priority.toLowerCase()}">${priorityLabel(item.priority)}</span>
-          <span class="badge badge-${item.trust}">${trustLabel(item.trust)}</span>
-          <span class="mono-tag">${escapeHtml(item.product)}</span>
-          ${item.duration ? `<span class="mono-tag">⏱ ${escapeHtml(item.duration)}</span>` : ""}
-        </div>
-        <span class="mono-stat">${escapeHtml(item.date)}</span>
-      </div>
-
-      <h2 class="card-title">${titleHtml}</h2>
-
-      <div class="card-section">
-        <div class="card-label">${item.category === "podcasts" ? "Episode Summary" : "What Changed"}</div>
-        ${renderFormattedSummary(item.whatChanged)}
-      </div>
-
-      <div class="why-quote">
-        <div class="card-label">Why It Matters</div>
-        <p>${escapeHtml(item.whyItMatters)}</p>
-      </div>
-
-      ${audioHtml}
-      ${cmdHtml}
-
-      <details class="specs-disclosure" ${specsOpenAttr}>
-        <summary>
-          <span>Implementation, Availability &amp; Prerequisites</span>
-          <span aria-hidden="true">▾</span>
-        </summary>
-        <div class="specs-grid">
-          <div class="spec-cell">
-            <div class="spec-cell-title">How to Enable / Use</div>
-            <p>${escapeHtml(item.howToUse)}</p>
+    <div class="swipe-shell" data-shell-id="${escapeHtml(item.id)}">
+      <div class="swipe-backdrop" aria-hidden="true"></div>
+      <article id="card-${escapeHtml(item.id)}" data-index="${idx}" data-id="${escapeHtml(item.id)}" class="snap-card ${isRead ? "is-read" : ""}">
+        <div class="card-meta">
+          <div class="badge-group">
+            <span class="mono-stat">${num}/${String(total).padStart(2, "0")}</span>
+            <span class="badge badge-${item.priority.toLowerCase()}">${priorityLabel(item.priority)}</span>
+            <span class="badge badge-${item.trust}">${trustLabel(item.trust)}</span>
+            <span class="mono-tag">${escapeHtml(item.product)}</span>
+            ${item.duration ? `<span class="mono-tag">⏱ ${escapeHtml(item.duration)}</span>` : ""}
           </div>
-          <div class="spec-cell">
-            <div class="spec-cell-title">Availability</div>
-            <p>${escapeHtml(item.availability)}</p>
-          </div>
-          <div class="spec-cell">
-            <div class="spec-cell-title">Prerequisites</div>
-            <p>${escapeHtml(item.prerequisites)}</p>
-          </div>
+          <span class="mono-stat">${escapeHtml(item.date)}</span>
         </div>
-      </details>
 
-      <div class="card-footer">
-        <div class="source-links">${sourcesHtml}</div>
-        <div class="card-actions">
-          <button data-action="save" data-id="${escapeHtml(item.id)}" class="pill-btn ${isSaved ? "active" : ""}">
-            ${isSaved ? "★ Saved" : "☆ Save"}
-          </button>
-          <button data-action="read" data-id="${escapeHtml(item.id)}" class="pill-btn ${isRead ? "active" : ""}">
-            ${isRead ? "✓ Read" : "Done"}
-          </button>
-          <button data-action="copy-md" data-id="${escapeHtml(item.id)}" class="pill-btn">Copy MD</button>
+        <h2 class="card-title">${titleHtml}</h2>
+
+        <div class="card-section">
+          <div class="card-label">${item.category === "podcasts" ? "Episode Summary" : "What Changed"}</div>
+          ${renderFormattedSummary(item.whatChanged)}
         </div>
-      </div>
-    </article>
+
+        <div class="why-quote">
+          <div class="card-label">Why It Matters</div>
+          <p>${escapeHtml(item.whyItMatters)}</p>
+        </div>
+
+        ${audioHtml}
+        ${cmdHtml}
+
+        <details class="specs-disclosure" ${specsOpenAttr}>
+          <summary>
+            <span>Implementation, Availability &amp; Prerequisites</span>
+            <span aria-hidden="true">▾</span>
+          </summary>
+          <div class="specs-grid">
+            <div class="spec-cell">
+              <div class="spec-cell-title">How to Enable / Use</div>
+              <p>${escapeHtml(item.howToUse)}</p>
+            </div>
+            <div class="spec-cell">
+              <div class="spec-cell-title">Availability</div>
+              <p>${escapeHtml(item.availability)}</p>
+            </div>
+            <div class="spec-cell">
+              <div class="spec-cell-title">Prerequisites</div>
+              <p>${escapeHtml(item.prerequisites)}</p>
+            </div>
+          </div>
+        </details>
+
+        <div class="card-footer">
+          <div class="source-links">${sourcesHtml}</div>
+          <div class="card-actions">
+            <button data-action="save" data-id="${escapeHtml(item.id)}" class="pill-btn ${isSaved ? "active" : ""}">
+              ${isSaved ? "★ Saved" : "☆ Save"}
+            </button>
+            <button data-action="read" data-id="${escapeHtml(item.id)}" class="pill-btn ${isRead ? "active" : ""}">
+              ${isRead ? "↺ Unread" : "✓ Done"}
+            </button>
+            <button data-action="copy-md" data-id="${escapeHtml(item.id)}" class="pill-btn">Copy MD</button>
+          </div>
+        </div>
+      </article>
+    </div>
   `;
 }
 
@@ -384,8 +450,9 @@ function renderBriefing(items) {
       const rows = groupItems
         .map((item) => {
           const isSaved = state.saved.has(item.id);
+          const isRead = state.read.has(item.id);
           return `
-            <details class="briefing-item" open>
+            <details class="briefing-item ${isRead ? "is-read" : ""}" open>
               <summary>
                 <div>
                   <div class="badge-group">
@@ -395,9 +462,14 @@ function renderBriefing(items) {
                   </div>
                   <div class="briefing-title">${escapeHtml(item.title)}</div>
                 </div>
-                <button data-action="save" data-id="${escapeHtml(item.id)}" class="pill-btn ${isSaved ? "active" : ""}">
-                  ${isSaved ? "★" : "☆"}
-                </button>
+                <div class="card-actions">
+                  <button data-action="save" data-id="${escapeHtml(item.id)}" class="pill-btn ${isSaved ? "active" : ""}">
+                    ${isSaved ? "★" : "☆"}
+                  </button>
+                  <button data-action="read" data-id="${escapeHtml(item.id)}" class="pill-btn ${isRead ? "active" : ""}" title="${isRead ? "Mark unread" : "Mark read & clear"}">
+                    ${isRead ? "↺" : "✓"}
+                  </button>
+                </div>
               </summary>
               <div class="briefing-body">
                 ${renderFormattedSummary(item.whatChanged)}
@@ -523,6 +595,118 @@ function renderSkillsDirectory() {
   return skills.length;
 }
 
+function attachSwipeGestures() {
+  const THRESHOLD = 92;
+  document.querySelectorAll(".swipe-shell").forEach((shell) => {
+    const card = shell.querySelector(".snap-card");
+    const backdrop = shell.querySelector(".swipe-backdrop");
+    const id = shell.dataset.shellId;
+    if (!card || !backdrop || !id) return;
+
+    let startX = 0;
+    let startY = 0;
+    let dx = 0;
+    let tracking = false;
+    let lockedHorizontal = false;
+
+    card.addEventListener(
+      "touchstart",
+      (e) => {
+        if (e.touches.length !== 1) return;
+        const target = e.target;
+        if (target && target.closest("pre, code, audio, button, a, input, select, summary")) return;
+        startX = e.touches[0].clientX;
+        startY = e.touches[0].clientY;
+        dx = 0;
+        tracking = true;
+        lockedHorizontal = false;
+      },
+      { passive: true }
+    );
+
+    card.addEventListener(
+      "touchmove",
+      (e) => {
+        if (!tracking || e.touches.length !== 1) return;
+        const curX = e.touches[0].clientX;
+        const curY = e.touches[0].clientY;
+        const deltaX = curX - startX;
+        const deltaY = curY - startY;
+
+        if (!lockedHorizontal) {
+          if (Math.abs(deltaY) > 12 && Math.abs(deltaY) > Math.abs(deltaX)) {
+            tracking = false;
+            return;
+          }
+          if (Math.abs(deltaX) > 14 && Math.abs(deltaX) > Math.abs(deltaY) * 1.35) {
+            lockedHorizontal = true;
+            card.classList.add("dragging");
+          } else {
+            return;
+          }
+        }
+
+        dx = deltaX;
+        const clamped = Math.max(-180, Math.min(180, dx));
+        card.style.transform = `translateX(${clamped}px)`;
+
+        if (clamped < -16) {
+          const isRead = state.read.has(id);
+          backdrop.className = "swipe-backdrop reveal-read";
+          backdrop.textContent =
+            clamped <= -THRESHOLD
+              ? isRead
+                ? "↺ Release to Unread"
+                : "✓ Release to Clear"
+              : isRead
+                ? "← Mark Unread"
+                : "← Mark Read";
+        } else if (clamped > 16) {
+          const isSaved = state.saved.has(id);
+          backdrop.className = "swipe-backdrop reveal-save";
+          backdrop.textContent = clamped >= THRESHOLD ? (isSaved ? "☆ Release to Unsave" : "★ Release to Save") : isSaved ? "Unsave →" : "★ Save →";
+        } else {
+          backdrop.className = "swipe-backdrop";
+          backdrop.textContent = "";
+        }
+      },
+      { passive: true }
+    );
+
+    const finishTouch = () => {
+      if (!tracking) return;
+      tracking = false;
+      card.classList.remove("dragging");
+
+      if (lockedHorizontal && dx <= -THRESHOLD) {
+        markItemReadWithAnimation(id, shell);
+        return;
+      }
+
+      if (lockedHorizontal && dx >= THRESHOLD) {
+        if (state.saved.has(id)) {
+          state.saved.delete(id);
+          showToast("Removed from saved");
+        } else {
+          state.saved.add(id);
+          showToast("Saved to reading list");
+        }
+        persistState();
+        card.style.transform = "";
+        backdrop.className = "swipe-backdrop";
+        setTimeout(() => render(), 160);
+        return;
+      }
+
+      card.style.transform = "";
+      backdrop.className = "swipe-backdrop";
+    };
+
+    card.addEventListener("touchend", finishTouch, { passive: true });
+    card.addEventListener("touchcancel", finishTouch, { passive: true });
+  });
+}
+
 function updateNavCounter(total) {
   const pill = $("scroll-nav-pill");
   if (state.mode !== "scroll" || total === 0) {
@@ -557,6 +741,7 @@ function setupObserver(items) {
 function attachCardHandlers() {
   document.querySelectorAll("[data-action='save']").forEach((btn) => {
     btn.addEventListener("click", (e) => {
+      e.preventDefault();
       e.stopPropagation();
       const id = btn.dataset.id;
       if (state.saved.has(id)) {
@@ -572,12 +757,12 @@ function attachCardHandlers() {
   });
 
   document.querySelectorAll("[data-action='read']").forEach((btn) => {
-    btn.addEventListener("click", () => {
+    btn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
       const id = btn.dataset.id;
-      if (state.read.has(id)) state.read.delete(id);
-      else state.read.add(id);
-      persistState();
-      render();
+      const shell = btn.closest(".swipe-shell");
+      markItemReadWithAnimation(id, shell);
     });
   });
 
@@ -610,13 +795,21 @@ function render() {
   renderHighlights();
   renderAudit();
 
+  const baseItems = getBaseFilteredItems();
   const items = getFilteredItems();
   const renderedSkillsCount = renderSkillsDirectory();
   const totalInEdition = state.edition.items.length;
 
-  $("saved-count").textContent = String(state.saved.size);
+  const unreadInBase = baseItems.filter((i) => !state.read.has(i.id)).length;
   const readInEdition = state.edition.items.filter((i) => state.read.has(i.id)).length;
+
+  $("saved-count").textContent = String(state.saved.size);
   $("read-progress").textContent = `${readInEdition}/${totalInEdition} read`;
+  $("unread-count").textContent = String(unreadInBase);
+
+  $("btn-filter-unread").classList.toggle("active", state.hideRead);
+  $("btn-filter-all-read").classList.toggle("active", !state.hideRead);
+  $("btn-mark-all-read").classList.toggle("hidden", unreadInBase === 0);
 
   const filterNum = activeFilterCount();
   const badge = $("active-filter-badge");
@@ -630,10 +823,10 @@ function render() {
   $("btn-saved-only").classList.toggle("active", state.savedOnly);
   $("results-meta").textContent =
     state.category === "skills"
-      ? `${items.length} fresh 24h skill update${items.length === 1 ? "" : "s"} · ${renderedSkillsCount} community skill packs`
-      : hasFilter
-        ? `Showing ${items.length} of ${totalInEdition} updates${renderedSkillsCount ? ` + ${renderedSkillsCount} skill packs` : ""}`
-        : `${totalInEdition} verified updates · ${state.edition.editionDate}`;
+      ? `${items.length} fresh · ${renderedSkillsCount} skill packs`
+      : state.hideRead && !state.savedOnly
+        ? `${items.length} left to read (${baseItems.length - items.length} cleared)`
+        : `${items.length} of ${totalInEdition} items`;
 
   $("btn-mode-scroll").classList.toggle("active", state.mode === "scroll");
   $("btn-mode-briefing").classList.toggle("active", state.mode === "briefing");
@@ -646,6 +839,14 @@ function render() {
   if (!items.length && renderedSkillsCount === 0) {
     container.innerHTML = "";
     empty.classList.remove("hidden");
+    const caughtUp = state.hideRead && baseItems.length > 0 && !state.savedOnly;
+    $("empty-title").textContent = caughtUp ? "All caught up ✓" : "No matching items in this view";
+    $("empty-sub").textContent = caughtUp
+      ? `You've cleared all ${baseItems.length} item${baseItems.length === 1 ? "" : "s"} in this view.`
+      : "Adjust your search or filters to see all verified updates and community skill packs.";
+    $("btn-empty-show-read").classList.toggle("hidden", !caughtUp);
+    $("btn-empty-reset-read").classList.toggle("hidden", !caughtUp);
+    $("btn-empty-reset").classList.toggle("hidden", caughtUp);
     updateNavCounter(0);
     return;
   }
@@ -658,16 +859,17 @@ function render() {
       : renderBriefing(items);
 
   attachCardHandlers();
+  if (state.mode === "scroll") attachSwipeGestures();
   setupObserver(items);
   updateNavCounter(items.length);
 }
 
 function scrollToCard(delta) {
-  const cards = Array.from(document.querySelectorAll(".snap-card"));
-  if (!cards.length) return;
-  state.activeIndex = Math.max(0, Math.min(cards.length - 1, state.activeIndex + delta));
-  cards[state.activeIndex].scrollIntoView({ behavior: "smooth", block: "start" });
-  updateNavCounter(cards.length);
+  const shells = Array.from(document.querySelectorAll(".swipe-shell"));
+  if (!shells.length) return;
+  state.activeIndex = Math.max(0, Math.min(shells.length - 1, state.activeIndex + delta));
+  shells[state.activeIndex].scrollIntoView({ behavior: "smooth", block: "start" });
+  updateNavCounter(shells.length);
 }
 
 function resetFilters() {
@@ -773,6 +975,44 @@ $("btn-toggle-highlights").addEventListener("click", () => {
   renderHighlights();
 });
 
+$("btn-filter-unread").addEventListener("click", () => {
+  state.hideRead = true;
+  state.activeIndex = 0;
+  persistState();
+  render();
+});
+$("btn-filter-all-read").addEventListener("click", () => {
+  state.hideRead = false;
+  state.activeIndex = 0;
+  persistState();
+  render();
+});
+$("btn-mark-all-read").addEventListener("click", markVisibleAllRead);
+$("btn-empty-show-read").addEventListener("click", () => {
+  state.hideRead = false;
+  persistState();
+  render();
+});
+$("btn-empty-reset-read").addEventListener("click", () => {
+  const prev = [...state.read];
+  state.read.clear();
+  persistState();
+  render();
+  showToast("Reset read history", () => {
+    prev.forEach((id) => state.read.add(id));
+    persistState();
+    render();
+  });
+});
+$("toast-undo").addEventListener("click", () => {
+  if (typeof undoHandler === "function") {
+    const fn = undoHandler;
+    undoHandler = null;
+    $("toast").classList.remove("show");
+    fn();
+  }
+});
+
 $("edition-select").addEventListener("change", (e) => loadEditionsAndNews(e.target.value));
 $("search-input").addEventListener("input", (e) => { state.query = e.target.value; state.activeIndex = 0; render(); });
 $("filter-trust").addEventListener("change", (e) => { state.trust = e.target.value; state.activeIndex = 0; render(); });
@@ -803,6 +1043,11 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "/") {
     e.preventDefault();
     setDrawerOpen(true, true);
+  } else if (e.key === "u" || e.key === "U") {
+    state.hideRead = !state.hideRead;
+    persistState();
+    render();
+    showToast(state.hideRead ? "Showing unread only" : "Showing all items");
   } else if (e.key === "j" || e.key === "J" || e.key === "ArrowDown") {
     if (state.mode === "scroll") { e.preventDefault(); scrollToCard(1); }
   } else if (e.key === "k" || e.key === "K" || e.key === "ArrowUp") {
@@ -823,10 +1068,8 @@ document.addEventListener("keydown", (e) => {
   } else if (e.key === "m" || e.key === "M") {
     const active = getFilteredItems()[state.activeIndex];
     if (!active) return;
-    if (state.read.has(active.id)) state.read.delete(active.id);
-    else state.read.add(active.id);
-    persistState();
-    render();
+    const shell = document.querySelector(`.swipe-shell[data-shell-id="${CSS.escape(active.id)}"]`);
+    markItemReadWithAnimation(active.id, shell);
   }
 });
 
