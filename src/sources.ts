@@ -85,6 +85,16 @@ export const GITHUB_RELEASE_TARGETS: GithubRepoTarget[] = [
     category: "mcp",
     installCmd: () => "npx @modelcontextprotocol/inspector --version",
   },
+  {
+    repo: "hashicorp/terraform",
+    product: "Terraform",
+    category: "devops",
+  },
+  {
+    repo: "kubernetes/kubernetes",
+    product: "Kubernetes",
+    category: "devops",
+  },
 ];
 
 interface FeedTarget {
@@ -93,6 +103,7 @@ interface FeedTarget {
   product: string;
   category: CategoryId;
   trust: TrustLevel;
+  keywordFilter?: RegExp;
 }
 
 export const RSS_FEED_TARGETS: FeedTarget[] = [
@@ -131,14 +142,23 @@ export const RSS_FEED_TARGETS: FeedTarget[] = [
     category: "devops",
     trust: "official",
   },
+  {
+    name: "The Hacker News (AI & DevOps Security)",
+    url: "https://feeds.feedburner.com/TheHackersNews",
+    product: "Security Threat Intel",
+    category: "devops",
+    trust: "community",
+    keywordFilter: /\b(ai|llm|claude|openai|codex|mcp|agent|prompt injection|terraform|hashicorp|kubernetes|github|ci\/cd|supply chain|cryptography)\b/i,
+  },
 ];
 
 const HN_QUERIES = [
-  { query: "Claude Code", category: "community" as CategoryId },
-  { query: "OpenAI Codex", category: "community" as CategoryId },
-  { query: "Anthropic Claude", category: "community" as CategoryId },
-  { query: "Model Context Protocol MCP", category: "mcp" as CategoryId },
-  { query: "Terraform OR Kubernetes AI agent", category: "devops" as CategoryId },
+  { query: "Claude Code", category: "community" as CategoryId, minPoints: 10 },
+  { query: "OpenAI Codex", category: "community" as CategoryId, minPoints: 10 },
+  { query: "Anthropic Claude", category: "community" as CategoryId, minPoints: 20 },
+  { query: "Model Context Protocol MCP", category: "mcp" as CategoryId, minPoints: 10 },
+  { query: "Show HN Claude OR Codex OR MCP", category: "community" as CategoryId, minPoints: 5 },
+  { query: "Kubernetes OR Terraform AI", category: "devops" as CategoryId, minPoints: 15 },
 ];
 
 const REDDIT_SUBREDDITS = ["ClaudeAI", "ClaudeCode", "OpenAI", "LocalLLaMA"];
@@ -169,9 +189,8 @@ export function stripHtml(input: string): string {
 export function parseRssOrAtom(xml: string): Array<{ title: string; link: string; summary: string; publishedAt: string }> {
   const entries: Array<{ title: string; link: string; summary: string; publishedAt: string }> = [];
 
-  // Match RSS <item> or Atom <entry>
   const blocks = xml.match(/<(item|entry)\b[\s\S]*?<\/\1>/gi) ?? [];
-  for (const block of blocks.slice(0, 12)) {
+  for (const block of blocks.slice(0, 15)) {
     const titleMatch = block.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
     const title = titleMatch ? stripHtml(titleMatch[1]) : "";
 
@@ -187,7 +206,7 @@ export function parseRssOrAtom(xml: string): Array<{ title: string; link: string
     if (!title || !link || !parsedDate || Number.isNaN(parsedDate.getTime())) continue;
 
     const descMatch = block.match(/<(description|summary|content)[^>]*>([\s\S]*?)<\/\1>/i);
-    const summary = descMatch ? stripHtml(descMatch[2]).slice(0, 650) : title;
+    const summary = descMatch ? stripHtml(descMatch[2]).slice(0, 750) : title;
 
     entries.push({
       title,
@@ -199,22 +218,24 @@ export function parseRssOrAtom(xml: string): Array<{ title: string; link: string
   return entries;
 }
 
-async function fetchGithubReleases(
-  target: GithubRepoTarget,
-  windowStartMs: number,
-  env: Env
-): Promise<{ candidates: RawCandidate[]; audit: SourceAudit }> {
-  const url = `https://api.github.com/repos/${target.repo}/releases?per_page=5`;
-  const headers: Record<string, string> = {
-    Accept: "application/vnd.github+json",
-    "User-Agent": "ai-news-scroll-worker/1.0",
-  };
-  if (env.GITHUB_TOKEN) {
-    headers.Authorization = `Bearer ${env.GITHUB_TOKEN}`;
-  }
+function extractTagFromGithubUrl(url: string, fallbackTitle: string): string {
+  const m = url.match(/\/releases\/tag\/([^/?#]+)/);
+  if (m) return decodeURIComponent(m[1]);
+  return fallbackTitle.split(/\s+/)[0] || fallbackTitle;
+}
 
+async function fetchGithubReleasesAtom(
+  target: GithubRepoTarget,
+  windowStartMs: number
+): Promise<{ candidates: RawCandidate[]; audit: SourceAudit }> {
+  const atomUrl = `https://github.com/${target.repo}/releases.atom`;
   try {
-    const res = await fetchWithTimeout(url, { headers });
+    const res = await fetchWithTimeout(atomUrl, {
+      headers: {
+        Accept: "application/atom+xml, application/xml, text/xml",
+        "User-Agent": "ai-news-scroll-worker/1.0",
+      },
+    });
     if (!res.ok) {
       return {
         candidates: [],
@@ -224,7 +245,94 @@ async function fetchGithubReleases(
           status: res.status === 403 || res.status === 429 ? "blocked" : "error",
           httpStatus: res.status,
           itemsFound: 0,
-          note: res.status === 403 ? "GitHub API rate limit reached; set GITHUB_TOKEN secret." : `HTTP ${res.status}`,
+          note: `Atom feed HTTP ${res.status}`,
+        },
+      };
+    }
+
+    const xml = await res.text();
+    const entries = parseRssOrAtom(xml).filter((e) => Date.parse(e.publishedAt) >= windowStartMs);
+
+    const candidates: RawCandidate[] = [];
+    for (const entry of entries) {
+      const tag = extractTagFromGithubUrl(entry.link, entry.title);
+      const isPre = /(alpha|beta|rc|pre)/i.test(tag);
+      // Skip noisy repeated alpha cuts if we already have multiple pre-releases from same repo
+      if (isPre && candidates.some((c) => c.trust === "experimental")) continue;
+
+      candidates.push({
+        sourceName: `GitHub: ${target.repo}`,
+        sourceKind: "github_release",
+        trust: isPre ? "experimental" : "official",
+        defaultCategory: target.category,
+        product: `${target.product} ${tag}`,
+        title: `${target.product} ${tag}${isPre ? " (Pre-release)" : ""} Released`,
+        summary: entry.summary || `Published ${tag} on GitHub Releases.`,
+        url: entry.link,
+        publishedAt: entry.publishedAt,
+        suggestedCommand: target.installCmd ? target.installCmd(tag) : "",
+        extraTags: isPre ? ["Pre-release", "GitHub Release"] : ["GitHub Release"],
+      });
+    }
+
+    return {
+      candidates,
+      audit: {
+        name: `GitHub: ${target.repo}`,
+        url: `https://github.com/${target.repo}/releases`,
+        status: "ok",
+        httpStatus: res.status,
+        itemsFound: candidates.length,
+        note: candidates.length === 0 ? "No releases in window (Atom)" : "Fetched via Atom feed",
+      },
+    };
+  } catch (err) {
+    return {
+      candidates: [],
+      audit: {
+        name: `GitHub: ${target.repo}`,
+        url: `https://github.com/${target.repo}/releases`,
+        status: "error",
+        itemsFound: 0,
+        note: err instanceof Error ? err.message : "Atom fetch error",
+      },
+    };
+  }
+}
+
+async function fetchGithubReleases(
+  target: GithubRepoTarget,
+  windowStartMs: number,
+  env: Env
+): Promise<{ candidates: RawCandidate[]; audit: SourceAudit }> {
+  // Without GITHUB_TOKEN, shared Cloudflare Worker IPs hit api.github.com 60 req/hr limit quickly.
+  // Use GitHub's public releases.atom feed directly (no API rate limit); use JSON API when GITHUB_TOKEN is set.
+  if (!env.GITHUB_TOKEN) {
+    return fetchGithubReleasesAtom(target, windowStartMs);
+  }
+
+  const url = `https://api.github.com/repos/${target.repo}/releases?per_page=6`;
+  const headers: Record<string, string> = {
+    Accept: "application/vnd.github+json",
+    Authorization: `Bearer ${env.GITHUB_TOKEN}`,
+    "User-Agent": "ai-news-scroll-worker/1.0",
+  };
+
+  try {
+    const res = await fetchWithTimeout(url, { headers });
+    if (res.status === 403 || res.status === 429) {
+      return fetchGithubReleasesAtom(target, windowStartMs);
+    }
+    if (!res.ok) {
+      return {
+        candidates: [],
+        audit: {
+          name: `GitHub: ${target.repo}`,
+          url: `https://github.com/${target.repo}/releases`,
+          status: "error",
+          httpStatus: res.status,
+          itemsFound: 0,
+          note: `HTTP ${res.status}`,
         },
       };
     }
@@ -247,6 +355,7 @@ async function fetchGithubReleases(
       if (!pubStr) continue;
       const pubMs = Date.parse(pubStr);
       if (Number.isNaN(pubMs) || pubMs < windowStartMs) continue;
+      if (rel.prerelease && candidates.some((c) => c.trust === "experimental")) continue;
 
       const cleanBody = (rel.body || "").replace(/\r\n/g, "\n").trim();
       const condensed = cleanBody
@@ -284,17 +393,8 @@ async function fetchGithubReleases(
         note: candidates.length === 0 ? "No releases in window" : undefined,
       },
     };
-  } catch (err) {
-    return {
-      candidates: [],
-      audit: {
-        name: `GitHub: ${target.repo}`,
-        url: `https://github.com/${target.repo}/releases`,
-        status: "error",
-        itemsFound: 0,
-        note: err instanceof Error ? err.message : "Network error",
-      },
-    };
+  } catch {
+    return fetchGithubReleasesAtom(target, windowStartMs);
   }
 }
 
@@ -312,7 +412,7 @@ async function fetchRssFeed(
         audit: {
           name: target.name,
           url: target.url,
-          status: res.status === 403 ? "blocked" : "error",
+          status: res.status === 403 || res.status === 429 ? "blocked" : "error",
           httpStatus: res.status,
           itemsFound: 0,
           note: `HTTP ${res.status}`,
@@ -321,7 +421,11 @@ async function fetchRssFeed(
     }
 
     const xml = await res.text();
-    const parsed = parseRssOrAtom(xml).filter((e) => Date.parse(e.publishedAt) >= windowStartMs);
+    const parsed = parseRssOrAtom(xml).filter((e) => {
+      if (Date.parse(e.publishedAt) < windowStartMs) return false;
+      if (target.keywordFilter && !target.keywordFilter.test(`${e.title} ${e.summary}`)) return false;
+      return true;
+    });
 
     const candidates: RawCandidate[] = parsed.map((entry) => ({
       sourceName: target.name,
@@ -333,7 +437,7 @@ async function fetchRssFeed(
       summary: entry.summary,
       url: entry.link,
       publishedAt: entry.publishedAt,
-      extraTags: ["Official Feed"],
+      extraTags: [target.trust === "official" ? "Official Feed" : "Security Feed"],
     }));
 
     return {
@@ -344,7 +448,7 @@ async function fetchRssFeed(
         status: "ok",
         httpStatus: res.status,
         itemsFound: candidates.length,
-        note: candidates.length === 0 ? "No entries in window" : undefined,
+        note: candidates.length === 0 ? "No matching entries in window" : undefined,
       },
     };
   } catch (err) {
@@ -369,8 +473,8 @@ async function fetchHackerNews(
   let succeeded = 0;
 
   await Promise.all(
-    HN_QUERIES.map(async ({ query, category }) => {
-      const apiUrl = `https://hn.algolia.com/api/v1/search_by_date?query=${encodeURIComponent(query)}&tags=story&numericFilters=created_at_i>${sinceSec},points>=15&hitsPerPage=6`;
+    HN_QUERIES.map(async ({ query, category, minPoints }) => {
+      const apiUrl = `https://hn.algolia.com/api/v1/search_by_date?query=${encodeURIComponent(query)}&tags=story&numericFilters=created_at_i>${sinceSec},points>=${minPoints}&hitsPerPage=6`;
       try {
         const res = await fetchWithTimeout(apiUrl, {
           headers: { "User-Agent": "ai-news-scroll-worker/1.0" },
@@ -527,7 +631,6 @@ export async function collectAllSources(
     audits.push(r.audit);
   }
 
-  // Always disclose X/Twitter direct crawl limitation transparently
   audits.push({
     name: "X (Twitter)",
     url: "https://x.com/",

@@ -107,16 +107,42 @@ function makeSlug(text: string, idx: number): string {
   return `${base || "item"}-${idx}`;
 }
 
+const STOP_WORDS = new Set([
+  "the", "a", "an", "and", "or", "for", "to", "of", "in", "on", "with", "from", "by", "at", "is", "are", "was", "be",
+  "now", "new", "its", "their", "our", "using", "used", "into", "over", "about", "after", "how", "why", "what",
+]);
+
+function significantTokens(title: string): Set<string> {
+  return new Set(
+    normalizeTitle(title)
+      .split(" ")
+      .filter((w) => w.length >= 3 && !STOP_WORDS.has(w))
+  );
+}
+
+function isNearDuplicateTitle(a: Set<string>, b: Set<string>): boolean {
+  if (a.size < 3 || b.size < 3) return false;
+  let overlap = 0;
+  for (const tok of a) {
+    if (b.has(tok)) overlap++;
+  }
+  const minSize = Math.min(a.size, b.size);
+  return overlap >= 3 && overlap / minSize >= 0.5;
+}
+
 export function deduplicateCandidates(candidates: RawCandidate[]): RawCandidate[] {
   const seenUrls = new Set<string>();
   const seenTitles = new Set<string>();
+  const seenTokenSets: Array<{ tokens: Set<string>; sourceKind: RawCandidate["sourceKind"] }> = [];
   const result: RawCandidate[] = [];
 
-  // Prioritize official items before community items so official wins on URL collision
+  // Prioritize official items before community items, and higher-scored stories first
   const sorted = [...candidates].sort((a, b) => {
     const rank = (t: TrustLevel) => (t === "official" ? 0 : t === "community" ? 1 : 2);
     const diff = rank(a.trust) - rank(b.trust);
     if (diff !== 0) return diff;
+    const scoreDiff = (b.score ?? 0) - (a.score ?? 0);
+    if (scoreDiff !== 0) return scoreDiff;
     return Date.parse(b.publishedAt) - Date.parse(a.publishedAt);
   });
 
@@ -124,8 +150,18 @@ export function deduplicateCandidates(candidates: RawCandidate[]): RawCandidate[
     const urlKey = canonicalizeUrl(c.url);
     const titleKey = normalizeTitle(c.title);
     if (seenUrls.has(urlKey) || seenTitles.has(titleKey)) continue;
+
+    const tokens = significantTokens(c.title);
+    if (
+      c.sourceKind !== "github_release" &&
+      seenTokenSets.some((s) => isNearDuplicateTitle(tokens, s.tokens))
+    ) {
+      continue;
+    }
+
     seenUrls.add(urlKey);
     seenTitles.add(titleKey);
+    seenTokenSets.push({ tokens, sourceKind: c.sourceKind });
     result.push(c);
   }
   return result;

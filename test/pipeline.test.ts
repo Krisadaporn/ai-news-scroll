@@ -54,6 +54,38 @@ describe("Deduplication & Classification", () => {
     expect(deduped[0].trust).toBe("official");
   });
 
+  it("collapses near-duplicate community headlines covering the same story", () => {
+    const items: RawCandidate[] = [
+      {
+        sourceName: "Hacker News",
+        sourceKind: "hacker_news",
+        trust: "community",
+        defaultCategory: "community",
+        product: "HN",
+        title: "Anthropic bans using Claude to crack encryption systems",
+        summary: "Story A",
+        url: "https://example.com/a",
+        publishedAt: "2026-12-09T10:00:00Z",
+        score: 120,
+      },
+      {
+        sourceName: "Hacker News",
+        sourceKind: "hacker_news",
+        trust: "community",
+        defaultCategory: "community",
+        product: "HN",
+        title: "Anthropic tries to block Claude from being used to crack encryption systems",
+        summary: "Story B",
+        url: "https://example.com/b",
+        publishedAt: "2026-12-09T11:00:00Z",
+        score: 40,
+      },
+    ];
+    const deduped = deduplicateCandidates(items);
+    expect(deduped).toHaveLength(1);
+    expect(deduped[0].url).toBe("https://example.com/a");
+  });
+
   it("classifies security/breaking DevOps bulletins as P0 devops", () => {
     const res = classifyCandidate({
       sourceName: "HashiCorp Security Bulletins",
