@@ -4,60 +4,75 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AI Dev Signal — Daily 24h Developer News Scroll</title>
-  <meta name="description" content="Daily auto-updating AI developer news scroll webapp on Cloudflare Workers covering Claude, Claude Code, OpenAI, Codex CLI, MCP, community launches, and DevOps." />
+  <meta name="description" content="Daily auto-updating AI developer news scroll covering Claude, OpenAI, Codex, Google Antigravity, MCP, Community Skills, Tech Era Podcasts, and DevOps." />
   <link rel="manifest" href="/manifest.json" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=3" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css?v=4" />
 </head>
 <body>
-  <!-- Sticky Navigation Header -->
+  <!-- Top Reading Progress Rail -->
+  <div class="progress-rail" aria-hidden="true">
+    <div id="reading-progress-fill" class="progress-fill"></div>
+  </div>
+
+  <!-- Compact Single-Row Sticky Navigation -->
   <header class="app-header">
-    <div class="container header-inner">
-      <div class="header-top">
-        <div class="brand">
-          <div class="brand-mark" aria-hidden="true">24H</div>
-          <div class="brand-copy">
-            <h1>AI Dev Signal</h1>
-            <p id="edition-subtitle" class="subtitle">Loading latest 24-hour edition…</p>
-          </div>
-        </div>
-
-        <div class="header-actions">
-          <select id="edition-select" class="control-select" aria-label="Select daily edition"></select>
-
-          <div class="segmented" role="tablist" aria-label="Reading mode">
-            <button id="btn-mode-scroll" class="seg-btn active" role="tab" aria-selected="true">Scroll</button>
-            <button id="btn-mode-briefing" class="seg-btn" role="tab" aria-selected="false">Briefing</button>
-          </div>
-
-          <button id="btn-refresh" class="action-btn" title="Fetch fresh 24h updates now">
-            ↻ Refresh
-          </button>
-
-          <button id="btn-theme" class="icon-btn" title="Toggle theme (T)" aria-label="Toggle light and dark theme">
-            ◐
-          </button>
-
-          <button id="btn-mobile-filters" class="action-btn mobile-only" aria-expanded="false">
-            Filters
-          </button>
+    <div class="container header-bar">
+      <div class="brand">
+        <a href="/" class="brand-mark" aria-label="AI Dev Signal Home">24H</a>
+        <div class="brand-copy">
+          <h1>AI Dev Signal</h1>
+          <span id="edition-date-pill" class="brand-meta">Loading…</span>
         </div>
       </div>
 
-      <!-- Filter & Search Controls -->
-      <div id="filter-panel" class="filter-panel">
-        <div class="filter-row">
-          <div class="search-wrap">
-            <input
-              id="search-input"
-              type="search"
-              placeholder="Search models, versions, CLI flags, CVEs… (press /)"
-              aria-label="Search updates"
-            />
-            <span class="search-hint" aria-hidden="true">/</span>
-          </div>
+      <div class="header-controls">
+        <button id="btn-search-toggle" class="icon-pill" title="Search (/ or ⌘K)" aria-expanded="false">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <span class="hide-xs">Search</span>
+          <kbd class="hide-sm">/</kbd>
+        </button>
+
+        <div class="segmented" role="tablist" aria-label="Reading mode">
+          <button id="btn-mode-scroll" class="seg-btn active" role="tab" aria-selected="true">Scroll</button>
+          <button id="btn-mode-briefing" class="seg-btn" role="tab" aria-selected="false">Briefing</button>
+        </div>
+
+        <button id="btn-filters-toggle" class="icon-pill" title="Filter by claim, priority, or saved" aria-expanded="false">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+          <span class="hide-xs">Filters</span>
+          <span id="active-filter-badge" class="count-dot hidden">0</span>
+        </button>
+
+        <button id="btn-refresh" class="icon-pill" title="Fetch fresh 24h updates now">
+          <svg id="refresh-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+          <span class="hide-sm">Refresh</span>
+        </button>
+
+        <button id="btn-theme" class="icon-btn" title="Toggle theme (T)" aria-label="Toggle light and dark theme">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18Z" fill="currentColor" stroke="none"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Collapsible Search + Filter Drawer -->
+    <div id="utility-drawer" class="utility-drawer hidden">
+      <div class="container drawer-inner">
+        <div class="search-wrap">
+          <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input
+            id="search-input"
+            type="search"
+            placeholder="Search models, CLI flags, Superpowers, podcasts, CVEs…"
+            aria-label="Search updates and skills"
+          />
+          <button id="btn-clear-search" class="clear-search hidden" aria-label="Clear search">✕</button>
+        </div>
+
+        <div class="drawer-controls">
+          <select id="edition-select" class="control-select" aria-label="Select daily edition"></select>
 
           <select id="filter-trust" class="control-select" aria-label="Filter by verification status">
             <option value="all">Claim: All</option>
@@ -76,107 +91,125 @@
           </select>
 
           <button id="btn-saved-only" class="pill-btn">
-            Saved (<span id="saved-count">0</span>)
+            ★ Saved (<span id="saved-count">0</span>)
           </button>
 
-          <div class="meta-right">
-            <span id="read-progress" class="mono-stat">0/0 read</span>
-            <button id="btn-reset-filters" class="link-btn hidden">Reset</button>
-          </div>
+          <button id="btn-reset-filters" class="link-btn hidden">Reset all</button>
         </div>
+      </div>
+    </div>
 
-        <nav id="category-strip" class="category-strip" aria-label="Categories"></nav>
+    <!-- Sleek Horizontal Category Tab Rail -->
+    <div class="category-bar">
+      <div class="container">
+        <nav id="category-strip" class="category-strip" aria-label="Topic tracks"></nav>
       </div>
     </div>
   </header>
 
   <main class="container main-content">
-    <!-- Top 3-Card Signal Strip -->
-    <section id="highlights-grid" class="highlights-grid" aria-label="Edition highlights">
-      <div class="highlight-card">
-        <div class="highlight-head">
-          <span>Top Releases (24h)</span>
-          <span id="meta-source-mode" class="mono-tag">—</span>
+    <!-- Collapsible Daily Briefing Overview Banner -->
+    <section id="edition-hero" class="edition-hero" aria-label="Daily edition overview">
+      <div class="hero-top">
+        <div class="hero-meta-line">
+          <span id="meta-source-mode" class="status-chip">LIVE</span>
+          <span id="edition-subtitle" class="hero-window">Loading latest 24-hour edition…</span>
         </div>
-        <p id="hl-releases" class="highlight-body">Loading…</p>
+        <div class="hero-right">
+          <span id="read-progress" class="mono-stat">0/0 read</span>
+          <button id="btn-toggle-highlights" class="link-btn" aria-expanded="true">Hide summary</button>
+        </div>
       </div>
 
-      <div class="highlight-card">
-        <div class="highlight-head">
-          <span>Urgent Actions &amp; Deadlines</span>
-          <span class="mono-tag tag-danger">P0</span>
+      <div id="highlights-grid" class="highlights-grid">
+        <div class="highlight-card">
+          <div class="highlight-head">
+            <span>Top Releases &amp; Signals</span>
+            <span id="cron-badge" class="mono-tag">Daily Cron</span>
+          </div>
+          <p id="hl-releases" class="highlight-body">Loading…</p>
         </div>
-        <ul id="hl-deadlines" class="deadline-list"></ul>
-      </div>
 
-      <div class="highlight-card">
-        <div class="highlight-head">
-          <span>Security &amp; DevOps Alert</span>
-          <span id="cron-badge" class="mono-tag">Daily Cron</span>
+        <div class="highlight-card">
+          <div class="highlight-head">
+            <span>Urgent Actions &amp; Deadlines</span>
+            <span class="mono-tag tag-danger">P0</span>
+          </div>
+          <ul id="hl-deadlines" class="deadline-list"></ul>
         </div>
-        <p id="hl-devops" class="highlight-body">Loading…</p>
+
+        <div class="highlight-card">
+          <div class="highlight-head">
+            <span>Security &amp; DevOps Pulse</span>
+            <span class="mono-tag">SRE</span>
+          </div>
+          <p id="hl-devops" class="highlight-body">Loading…</p>
+        </div>
       </div>
     </section>
 
-    <!-- Status & Keyboard Hints Bar -->
+    <!-- Results & Shortcuts Strip -->
     <div class="status-bar">
       <div id="results-meta" class="mono-stat">Loading feed…</div>
       <div class="shortcut-hints" aria-hidden="true">
-        <span><kbd>J</kbd>/<kbd>K</kbd> Scroll</span>
+        <span><kbd>J</kbd><kbd>K</kbd> Scroll</span>
         <span><kbd>B</kbd> Save</span>
         <span><kbd>M</kbd> Read</span>
-        <span><kbd>V</kbd> Mode</span>
-        <a href="/api/feed.json" target="_blank" rel="noopener noreferrer" class="feed-link">JSON Feed ↗</a>
+        <span><kbd>V</kbd> View</span>
+        <a href="/api/feed.json" target="_blank" rel="noopener noreferrer" class="feed-link">JSON ↗</a>
       </div>
     </div>
 
     <!-- Main Scroll / Briefing Feed -->
     <section id="feed-container" class="snap-feed" aria-live="polite"></section>
 
-    <!-- Curated Community Skills Directory (shown in Community Skills tab & matching searches) -->
+    <!-- Curated Community Skills Directory -->
     <section id="skills-directory" class="skills-directory hidden" aria-label="Popular Community Agent Skills"></section>
 
     <!-- Empty Filter State -->
     <div id="empty-state" class="empty-state hidden">
-      <p class="empty-title">No updates match your current filters.</p>
-      <p class="empty-sub">Clear search terms or switch verification/priority filters to view all items.</p>
+      <p class="empty-title">No matching items in this view</p>
+      <p class="empty-sub">Adjust your search or filters to see all verified updates and community skill packs.</p>
       <button id="btn-empty-reset" class="primary-btn">Reset all filters</button>
     </div>
 
-    <!-- Coverage Limitations, Quiet Areas & Live Source Audit -->
-    <section id="audit-section" class="audit-section">
-      <div class="audit-header">
+    <!-- Coverage Limitations & Live Source Audit (Collapsible for cleanliness) -->
+    <details id="audit-section" class="audit-section">
+      <summary class="audit-header">
         <div>
           <h2>Coverage Limitations, Quiet Areas &amp; Live Source Audit</h2>
           <p id="audit-subtitle" class="subtitle">Strict 24-hour window discipline — transparent source health &amp; zero filler</p>
         </div>
-        <span id="audit-summary-pill" class="mono-tag">—</span>
-      </div>
+        <div class="audit-header-right">
+          <span id="audit-summary-pill" class="mono-tag">—</span>
+          <span class="chevron-hint" aria-hidden="true">▾</span>
+        </div>
+      </summary>
 
       <div class="audit-grid">
         <div class="audit-box">
-          <h3>No Meaningful Updates (Past 24h)</h3>
+          <h3>Quiet Areas (No Meaningful Updates)</h3>
           <ul id="quiet-areas-list" class="audit-list"></ul>
         </div>
         <div class="audit-box">
-          <h3>Monitored Sources &amp; Inaccessible Feeds</h3>
+          <h3>Monitored Sources &amp; Blocked Feeds</h3>
           <ul id="source-audit-list" class="source-list"></ul>
         </div>
       </div>
-    </section>
+    </details>
   </main>
 
-  <!-- Floating Scroll Navigator -->
+  <!-- Floating Scroll Navigator Dock -->
   <nav id="scroll-nav-pill" class="scroll-nav-pill hidden" aria-label="Scroll card navigation">
-    <button id="btn-prev-card" class="nav-pill-btn" title="Previous card (K)">↑ Prev</button>
+    <button id="btn-prev-card" class="nav-pill-btn" title="Previous card (K)">↑</button>
     <span id="nav-counter" class="nav-counter">01 / 01</span>
-    <button id="btn-next-card" class="nav-pill-btn" title="Next card (J)">↓ Next</button>
+    <button id="btn-next-card" class="nav-pill-btn" title="Next card (J)">↓</button>
     <span class="nav-divider" aria-hidden="true"></span>
     <button id="btn-scroll-top" class="nav-pill-btn muted" title="Back to top">Top</button>
   </nav>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="/app.js?v=3" defer></script>
+  <script src="/app.js?v=4" defer></script>
 </body>
 </html>
