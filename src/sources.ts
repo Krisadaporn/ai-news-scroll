@@ -228,10 +228,8 @@ async function fetchWithTimeout(url: string, init: RequestInit = {}, timeoutMs =
   }
 }
 
-export function stripHtml(input: string): string {
+function decodeEntities(input: string): string {
   return input
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-    .replace(/<[^>]+>/g, " ")
     .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
       const cp = parseInt(hex, 16);
       return Number.isFinite(cp) && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
@@ -240,14 +238,39 @@ export function stripHtml(input: string): string {
       const cp = parseInt(dec, 10);
       return Number.isFinite(cp) && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
     })
-    .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
     .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&");
+}
+
+export function stripHtml(input: string): string {
+  // Unwrap CDATA and decode XML-escaped HTML (e.g. GitHub Atom <content type="html">&lt;h3&gt;...)
+  const unwrapped = input.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1");
+  const decoded = decodeEntities(decodeEntities(unwrapped));
+
+  return decoded
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<\/(h[1-6])>/gi, ": ")
+    .replace(/<\/(li|p|div|tr)>/gi, " • ")
+    .replace(/<br\s*\/?>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ")
+    .replace(/(\s*•\s*){2,}/g, " • ")
+    .replace(/:\s*•\s*/g, ": ")
+    .replace(/^\s*•\s*|\s*•\s*$/g, "")
     .trim();
+}
+
+export function truncateClean(text: string, maxLen = 720): string {
+  if (text.length <= maxLen) return text;
+  const slice = text.slice(0, maxLen);
+  const lastSpace = slice.lastIndexOf(" ");
+  const cut = lastSpace > maxLen * 0.7 ? slice.slice(0, lastSpace) : slice;
+  return `${cut.replace(/[\s•,:;-]+$/, "")}…`;
 }
 
 export function formatDuration(raw?: string): string | undefined {
@@ -308,7 +331,7 @@ export function parseRssOrAtom(xml: string): ParsedFeedEntry[] {
     if (!title || !link || !parsedDate || Number.isNaN(parsedDate.getTime())) continue;
 
     const descMatch = block.match(/<(description|summary|content:encoded|content|itunes:summary)[^>]*>([\s\S]*?)<\/\1>/i);
-    const summary = descMatch ? stripHtml(descMatch[2]).slice(0, 750) : title;
+    const summary = descMatch ? truncateClean(stripHtml(descMatch[2]), 720) : title;
 
     entries.push({
       title,
@@ -462,13 +485,15 @@ async function fetchGithubReleases(
       if (rel.prerelease && candidates.some((c) => c.trust === "experimental")) continue;
 
       const cleanBody = (rel.body || "").replace(/\r\n/g, "\n").trim();
-      const condensed = cleanBody
-        .split("\n")
-        .map((l) => l.replace(/^[\s*-]+/, "").trim())
-        .filter((l) => l.length > 0 && !l.startsWith("Full Changelog:"))
-        .slice(0, 8)
-        .join(" • ")
-        .slice(0, 750);
+      const condensed = truncateClean(
+        cleanBody
+          .split("\n")
+          .map((l) => l.replace(/^[\s*-]+/, "").trim())
+          .filter((l) => l.length > 0 && !l.startsWith("Full Changelog:"))
+          .slice(0, 8)
+          .join(" • "),
+        720
+      );
 
       candidates.push({
         sourceName: `GitHub: ${target.repo}`,

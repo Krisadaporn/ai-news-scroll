@@ -43,6 +43,24 @@ describe("RSS / Atom & Podcast parsing", () => {
     expect(parsed[0].duration).toBe("1h 12m");
     expect(formatDuration("00:54:10")).toBe("54m");
   });
+
+  it("strips XML-escaped HTML tags from GitHub Atom release content cleanly", () => {
+    const ghAtom = `<?xml version="1.0" encoding="UTF-8"?>
+      <feed xmlns="http://www.w3.org/2005/Atom">
+        <entry>
+          <title>v2.19.0</title>
+          <link href="https://github.com/anthropics/anthropic-sdk-python/releases/tag/v2.19.0" />
+          <updated>2026-12-09T18:49:00Z</updated>
+          <content type="html">&lt;h3&gt;Features&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;&lt;p&gt;&lt;strong&gt;api:&lt;/strong&gt; add &lt;code&gt;async_tools&lt;/code&gt;&lt;/p&gt;&lt;/li&gt;&lt;li&gt;&lt;p&gt;&lt;strong&gt;api:&lt;/strong&gt; add cryptanalysis refusal&lt;/p&gt;&lt;/li&gt;&lt;/ul&gt;</content>
+        </entry>
+      </feed>`;
+    const parsed = parseRssOrAtom(ghAtom);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0].summary).not.toContain("<");
+    expect(parsed[0].summary).not.toContain(">");
+    expect(parsed[0].summary).toContain("Features: api: add async_tools");
+    expect(parsed[0].summary).toContain("api: add cryptanalysis refusal");
+  });
 });
 
 describe("Deduplication & Classification", () => {
