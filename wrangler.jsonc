@@ -7,11 +7,11 @@
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": ["/api/*", "/data.json", "/rss.xml", "/scriptable.js"]
   },
   "triggers": {
-    // Runs every day at 14:00 UTC (06:00 PT / 09:00 ET)
-    "crons": ["0 14 * * *"]
+    // 14:00 UTC: Main 24h AI Dev Signal edition; 14:15 UTC: Atomic Top 5 + Thai Mokris data.json
+    "crons": ["0 14 * * *", "15 14 * * *"]
   },
   "vars": {
     "WINDOW_HOURS": "24",

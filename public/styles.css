@@ -1333,6 +1333,151 @@ kbd {
   background: var(--border);
 }
 
+/* Daily Top 5 (48h, 7 Allowed Sites) + Thai Mokris Video Idea Panel */
+.mokris-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 12px;
+}
+
+.mokris-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 13px 16px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.mokris-topbar-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mokris-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mokris-topbar-actions a.icon-pill {
+  text-decoration: none;
+}
+
+.mokris-idea-card {
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border));
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius-xl);
+  padding: 20px 22px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.thai-copy {
+  font-family: "Noto Sans Thai", "Inter", -apple-system, sans-serif;
+}
+
+.mokris-idea-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.mokris-hook-box {
+  padding: 11px 14px;
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-subtle);
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--text);
+}
+
+.mokris-beats {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+
+.mokris-beats li::marker {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.mokris-story-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mokris-story-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  padding: 18px 20px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mokris-story-title {
+  margin: 0;
+  font-family: "Newsreader", Georgia, serif;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.32;
+}
+
+.mokris-story-title a {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.mokris-story-title a:hover {
+  color: var(--link);
+}
+
+.verify-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--success) 13%, transparent);
+  color: var(--success);
+}
+
+.site-health-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
 /* iPhone Widget & RSS Setup Modal Sheet */
 .modal-backdrop {
   position: fixed;

@@ -17,8 +17,8 @@
   <link rel="alternate" type="application/rss+xml" title="AI Dev Signal RSS Feed" href="/rss.xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=6" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css?v=7" />
 </head>
 <body>
   <!-- Top Reading Progress Rail -->
@@ -183,10 +183,14 @@
         <span><kbd>J</kbd><kbd>K</kbd> Scroll</span>
         <span><kbd>M</kbd> Done</span>
         <span><kbd>U</kbd> Unread</span>
+        <a href="/data.json" target="_blank" rel="noopener noreferrer" class="feed-link">data.json ↗</a>
         <a href="/rss.xml" target="_blank" rel="noopener noreferrer" class="feed-link">RSS ↗</a>
         <a href="/api/feed.json" target="_blank" rel="noopener noreferrer" class="feed-link">JSON ↗</a>
       </div>
     </div>
+
+    <!-- Daily Top 5 (48h, 7 Allowed Sites) + Thai Mokris Video Idea Panel -->
+    <section id="mokris-panel" class="mokris-panel hidden" aria-label="Daily Top 5 and Thai Mokris Video Idea"></section>
 
     <!-- Main Scroll / Briefing Feed -->
     <section id="feed-container" class="snap-feed" aria-live="polite"></section>
@@ -282,6 +286,7 @@
           <div class="card-label">Optional Widget Parameter (pin a specific track)</div>
           <div class="param-chips">
             <span class="mono-tag">all</span>
+            <span class="mono-tag">top5</span>
             <span class="mono-tag">anthropic</span>
             <span class="mono-tag">openai</span>
             <span class="mono-tag">antigravity</span>
@@ -317,6 +322,7 @@
         </div>
         <div class="modal-actions">
           <a id="rss-open-link" href="/rss.xml" target="_blank" rel="noopener noreferrer" class="icon-pill">Open RSS XML ↗</a>
+          <a href="/data.json" target="_blank" rel="noopener noreferrer" class="icon-pill">Top 5 data.json ↗</a>
           <a href="/api/widget" target="_blank" rel="noopener noreferrer" class="icon-pill">Widget JSON API ↗</a>
         </div>
       </div>
@@ -339,6 +345,6 @@
     <button id="toast-undo" class="toast-undo hidden">Undo</button>
   </div>
 
-  <script src="/app.js?v=6" defer></script>
+  <script src="/app.js?v=7" defer></script>
 </body>
 </html>

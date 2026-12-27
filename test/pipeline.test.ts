@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
 import worker from "../src/index";
+import {
+  buildMokrisDailyData,
+  isAllowedMokrisUrl,
+  MOKRIS_ALLOWED_SITES,
+  SEED_MOKRIS_DATA,
+  selectTop5Candidates,
+} from "../src/mokris";
 import { buildDailyEdition, classifyCandidate, deduplicateCandidates } from "../src/pipeline";
 import { formatDuration, parseRssOrAtom } from "../src/sources";
 import type { RawCandidate } from "../src/types";
@@ -225,5 +232,145 @@ describe("Cloudflare Worker API endpoints", () => {
     expect(code).toContain("Script.setWidget(widget)");
     // Wrap top-level await in async function to verify clean JS syntax
     expect(() => new Function(`return async () => {\n${code}\n}`)).not.toThrow();
+  });
+
+  it("serves Top 5 + Thai Mokris video idea from GET /data.json and GET /api/widget?category=top5", async () => {
+    const res = await worker.fetch(new Request("https://example.workers.dev/data.json"), {}, dummyCtx);
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as {
+      windowHours: number;
+      maxStories: number;
+      stories: Array<{ domain: string; url: string }>;
+      mokrisVideoIdea: { titleTh: string; beatsTh: string[] };
+    };
+    expect(json.windowHours).toBe(48);
+    expect(json.maxStories).toBe(5);
+    expect(json.stories.length).toBeLessThanOrEqual(5);
+    expect(json.stories.every((s) => isAllowedMokrisUrl(s.url))).toBe(true);
+    expect(json.mokrisVideoIdea.titleTh.length).toBeGreaterThan(5);
+    expect(json.mokrisVideoIdea.beatsTh.length).toBeGreaterThanOrEqual(3);
+
+    const wRes = await worker.fetch(
+      new Request("https://example.workers.dev/api/widget?category=top5"),
+      {},
+      dummyCtx
+    );
+    expect(wRes.status).toBe(200);
+    const wJson = (await wRes.json()) as { category: string; items: unknown[] };
+    expect(wJson.category).toBe("mokris");
+    expect(wJson.items.length).toBeGreaterThan(0);
+  });
+});
+
+describe("Top 5 (48h) + 7 Allowed Sites + Thai Mokris Atomic Pipeline", () => {
+  it("enforces the exact 7 allowed domains", () => {
+    expect(MOKRIS_ALLOWED_SITES).toHaveLength(7);
+    expect(isAllowedMokrisUrl("https://www.bleepingcomputer.com/news/security/test/")).toBe(true);
+    expect(isAllowedMokrisUrl("https://thenewstack.io/kubernetes-agent-update/")).toBe(true);
+    expect(isAllowedMokrisUrl("https://techcrunch.com/2026/12/26/ai-agents/")).toBe(true);
+    expect(isAllowedMokrisUrl("https://thehackernews.com/2026/12/cve-alert.html")).toBe(true);
+    expect(isAllowedMokrisUrl("https://arstechnica.com/ai/2026/12/test/")).toBe(true);
+    expect(isAllowedMokrisUrl("https://www.infoq.com/news/2026/12/types/")).toBe(true);
+    expect(isAllowedMokrisUrl("https://www.techradar.com/pro/ai-jobs")).toBe(true);
+    expect(isAllowedMokrisUrl("https://medium.com/random-blog/ai-post")).toBe(false);
+    expect(isAllowedMokrisUrl("https://evil-bleepingcomputer.com/news")).toBe(false);
+  });
+
+  it("skips yesterday's stories and detects 2-outlet corroboration", () => {
+    const yesterday = SEED_MOKRIS_DATA;
+    const prevUrl = yesterday.stories[0].url;
+    const { selected, skippedFromYesterdayCount } = selectTop5Candidates(
+      [
+        {
+          title: yesterday.stories[0].title,
+          summary: "Duplicate from yesterday",
+          url: prevUrl,
+          canonicalUrl: prevUrl,
+          domain: "infoq.com",
+          sourceName: "InfoQ",
+          publishedAt: "2026-12-26T15:00:00Z",
+          publishedMs: Date.parse("2026-12-26T15:00:00Z"),
+          track: "coding_agents",
+        },
+        {
+          title: "Kubernetes zero-day vulnerability hits cloud clusters",
+          summary: "Major K8s CVE discovered",
+          url: "https://www.bleepingcomputer.com/news/security/k8s-zero-day",
+          canonicalUrl: "https://www.bleepingcomputer.com/news/security/k8s-zero-day",
+          domain: "bleepingcomputer.com",
+          sourceName: "BleepingComputer",
+          publishedAt: "2026-12-26T16:00:00Z",
+          publishedMs: Date.parse("2026-12-26T16:00:00Z"),
+          track: "cloud_k8s_security",
+        },
+        {
+          title: "Kubernetes zero-day vulnerability impacts enterprise cloud clusters",
+          summary: "Corroborated by second outlet",
+          url: "https://thehackernews.com/2026/12/k8s-zero-day.html",
+          canonicalUrl: "https://thehackernews.com/2026/12/k8s-zero-day.html",
+          domain: "thehackernews.com",
+          sourceName: "The Hacker News",
+          publishedAt: "2026-12-26T15:30:00Z",
+          publishedMs: Date.parse("2026-12-26T15:30:00Z"),
+          track: "cloud_k8s_security",
+        },
+      ],
+      yesterday
+    );
+
+    expect(skippedFromYesterdayCount).toBe(1);
+    expect(selected).toHaveLength(1);
+    expect(selected[0].corroboratedOutlets).toEqual(["BleepingComputer", "The Hacker News"]);
+  });
+
+  it("writes nothing and preserves the previous issue if ANY allowed source fails", async () => {
+    const failingFetcher = async (url: string) => {
+      if (url.includes("techradar.com")) {
+        return new Response("Upstream error", { status: 503 });
+      }
+      return new Response("<rss><channel></channel></rss>", { status: 200 });
+    };
+
+    const result = await buildMokrisDailyData(
+      {},
+      SEED_MOKRIS_DATA,
+      new Date("2026-12-26T18:00:00Z"),
+      failingFetcher
+    );
+    expect(result.updated).toBe(false);
+    expect(result.keptPrevious).toBe(true);
+    expect(result.failedSources.length).toBe(1);
+    expect(result.data.issueDate).toBe(SEED_MOKRIS_DATA.issueDate);
+  });
+
+  it("confirms stories on their own page and generates a Thai Mokris video idea when all 7 feeds succeed", async () => {
+    const now = new Date("2026-12-26T18:00:00Z");
+    const mockFetcher = async (url: string) => {
+      if (url.includes("thenewstack.io/feed")) {
+        return new Response(
+          `<?xml version="1.0"?><rss version="2.0"><channel><item>
+            <title>Claude Code and Codex agents reshape Kubernetes DevOps workflows</title>
+            <link>https://thenewstack.io/claude-code-codex-k8s-2026/</link>
+            <pubDate>Sat, 26 Dec 2026 14:00:00 GMT</pubDate>
+            <description>Coding agents automate cluster triage.</description>
+          </item></channel></rss>`,
+          { status: 200 }
+        );
+      }
+      if (url === "https://thenewstack.io/claude-code-codex-k8s-2026") {
+        return new Response(
+          "<html><head><title>Claude Code and Codex agents reshape Kubernetes DevOps workflows</title></head><body>Full article about Claude Code and Kubernetes agents.</body></html>",
+          { status: 200 }
+        );
+      }
+      return new Response("<rss><channel></channel></rss>", { status: 200 });
+    };
+
+    const result = await buildMokrisDailyData({}, null, now, mockFetcher);
+    expect(result.updated).toBe(true);
+    expect(result.keptPrevious).toBe(false);
+    expect(result.data.stories).toHaveLength(1);
+    expect(result.data.stories[0].confirmationMethod).toBe("own_page");
+    expect(result.data.mokrisVideoIdea.titleTh).toContain("Coding Agent");
   });
 });

@@ -1,3 +1,9 @@
+import {
+  buildMokrisDailyData,
+  type MokrisDailyData,
+  type MokrisRefreshResult,
+  SEED_MOKRIS_DATA,
+} from "./mokris";
 import { buildDailyEdition } from "./pipeline";
 import { SEED_EDITION } from "./seed";
 import { COMMUNITY_SKILLS } from "./skills";
@@ -7,6 +13,7 @@ import { buildRssXml, buildScriptableCode, buildWidgetPayload } from "./widget";
 
 const LATEST_KEY = "edition:latest";
 const INDEX_KEY = "editions:index";
+const MOKRIS_DATA_KEY = "mokris:data.json";
 const MAX_ARCHIVE_DAYS = 30;
 
 function jsonResponse(data: unknown, status = 200, cacheControl = "public, max-age=120"): Response {
@@ -95,6 +102,43 @@ async function getEditionsIndex(env: Env): Promise<EditionIndexEntry[]> {
   ];
 }
 
+async function getMokrisData(env: Env): Promise<MokrisDailyData> {
+  if (env.NEWS_KV) {
+    const raw = await env.NEWS_KV.get(MOKRIS_DATA_KEY);
+    if (raw) {
+      try {
+        return JSON.parse(raw) as MokrisDailyData;
+      } catch {
+        // Fall through to seed
+      }
+    }
+  }
+  return SEED_MOKRIS_DATA;
+}
+
+export async function runMokrisAtomicUpdate(env: Env, now = new Date()): Promise<MokrisRefreshResult> {
+  let previous: MokrisDailyData | null = null;
+  if (env.NEWS_KV) {
+    const raw = await env.NEWS_KV.get(MOKRIS_DATA_KEY);
+    if (raw) {
+      try {
+        previous = JSON.parse(raw) as MokrisDailyData;
+      } catch {
+        previous = null;
+      }
+    }
+  }
+
+  const result = await buildMokrisDailyData(env, previous, now);
+
+  // Atomic guarantee: ONLY replace data.json in KV if all sources succeeded & stories verified
+  if (result.updated && env.NEWS_KV) {
+    await env.NEWS_KV.put(MOKRIS_DATA_KEY, JSON.stringify(result.data));
+  }
+
+  return result;
+}
+
 function isAuthorizedRefresh(request: Request, env: Env): boolean {
   // If ADMIN_TOKEN is not configured (e.g., local dev), allow manual refresh.
   // In production, set `wrangler secret put ADMIN_TOKEN` to protect POST /api/refresh.
@@ -110,18 +154,20 @@ export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
 
-    if (request.method === "OPTIONS" && url.pathname.startsWith("/api/")) {
+    if (request.method === "OPTIONS" && (url.pathname.startsWith("/api/") || url.pathname === "/data.json")) {
       return jsonResponse({ ok: true }, 204, "no-store");
     }
 
     if (url.pathname === "/api/health" && request.method === "GET") {
-      const latest = await getEdition(env);
+      const [latest, mokris] = await Promise.all([getEdition(env), getMokrisData(env)]);
       return jsonResponse(
         {
           status: "ok",
           latestEditionDate: latest.editionDate,
           generatedAt: latest.generatedAt,
           sourceMode: latest.sourceMode,
+          mokrisIssueDate: mokris.issueDate,
+          mokrisStoriesCount: mokris.stories.length,
           cronSchedule: env.CRON_SCHEDULE_LABEL || "Daily at 14:00 UTC (06:00 PT)",
           kvConfigured: Boolean(env.NEWS_KV),
           refreshProtected: Boolean(env.ADMIN_TOKEN),
@@ -143,7 +189,66 @@ export default {
       return jsonResponse(edition, 200, "public, max-age=120");
     }
 
+    if ((url.pathname === "/data.json" || url.pathname === "/api/mokris/data.json") && request.method === "GET") {
+      const mokris = await getMokrisData(env);
+      return jsonResponse(mokris, 200, "public, max-age=120");
+    }
+
+    if (url.pathname === "/api/mokris/refresh" && request.method === "POST") {
+      if (!isAuthorizedRefresh(request, env)) {
+        return jsonResponse({ error: "Unauthorized. Provide valid X-Admin-Token header." }, 401, "no-store");
+      }
+      const result = await runMokrisAtomicUpdate(env);
+      return jsonResponse(
+        {
+          ok: result.updated,
+          updated: result.updated,
+          keptPrevious: result.keptPrevious,
+          reason: result.reason,
+          failedSources: result.failedSources,
+          data: result.data,
+        },
+        200,
+        "no-store"
+      );
+    }
+
     if (url.pathname === "/api/widget" && request.method === "GET") {
+      const cat = (url.searchParams.get("category") || "all").trim().toLowerCase();
+      if (cat === "top5" || cat === "mokris") {
+        const mokris = await getMokrisData(env);
+        const limit = Math.max(1, Math.min(5, Number(url.searchParams.get("limit") || "5") || 5));
+        const origin = url.origin.replace(/\/+$/, "");
+        return jsonResponse(
+          {
+            editionDate: mokris.issueDate,
+            generatedAt: mokris.generatedAt,
+            sourceMode: mokris.sourceMode,
+            category: "mokris",
+            categoryLabel: "Top 5 + Mokris",
+            totalItems: mokris.stories.length,
+            p0Count: 0,
+            appUrl: `${origin}/?cat=mokris`,
+            items: mokris.stories.slice(0, limit).map((s) => ({
+              id: s.id,
+              title: s.title,
+              product: s.sourceName,
+              category: "mokris",
+              priority: s.confirmationMethod === "2_outlets" ? "P1" : "P2",
+              trust: "official",
+              date: s.publishedAt.slice(0, 10),
+              summary: s.summary,
+              appUrl: `${origin}/?cat=mokris`,
+              sourceUrl: s.url,
+            })),
+            latestPodcast: null,
+            mokrisVideoIdea: mokris.mokrisVideoIdea,
+          },
+          200,
+          "public, max-age=120"
+        );
+      }
+
       const edition = await getEdition(env);
       const payload = buildWidgetPayload(
         edition,
@@ -198,7 +303,11 @@ export default {
     return new Response("Not Found", { status: 404 });
   },
 
-  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    if (controller.cron === "15 14 * * *") {
+      ctx.waitUntil(runMokrisAtomicUpdate(env));
+      return;
+    }
     ctx.waitUntil(runDailyUpdate(env));
   },
 } satisfies ExportedHandler<Env>;

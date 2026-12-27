@@ -1,5 +1,6 @@
 const CATEGORIES = [
   { id: "all", label: "All Updates", dot: null },
+  { id: "mokris", label: "Top 5 + Mokris", dot: "#38bdf8" },
   { id: "executive", label: "Executive", dot: null },
   { id: "anthropic", label: "Anthropic", dot: "var(--cat-anthropic)" },
   { id: "openai", label: "OpenAI", dot: "var(--cat-openai)" },
@@ -21,6 +22,7 @@ const STORAGE_HIDE_READ = "ai_dev_signal_hide_read_v1";
 
 const state = {
   edition: null,
+  mokrisData: null,
   editionsList: [],
   selectedDate: "",
   mode: "scroll",
@@ -275,10 +277,16 @@ function renderCategories() {
   const allItems = state.edition?.items || [];
   const pool = state.hideRead && !state.savedOnly ? allItems.filter((i) => !state.read.has(i.id)) : allItems;
   const skillsCount = (state.edition?.communitySkills || []).length;
+  const mokrisCount = (state.mokrisData?.stories || []).length;
   const strip = $("category-strip");
 
   strip.innerHTML = CATEGORIES.map((cat) => {
-    const liveCount = cat.id === "all" ? pool.length : pool.filter((i) => i.category === cat.id).length;
+    const liveCount =
+      cat.id === "all"
+        ? pool.length
+        : cat.id === "mokris"
+          ? mokrisCount
+          : pool.filter((i) => i.category === cat.id).length;
     const displayCount = cat.id === "skills" ? liveCount + skillsCount : liveCount;
     const active = state.category === cat.id ? "active" : "";
     const dotHtml = cat.dot ? `<span class="cat-dot" style="background:${cat.dot}"></span>` : "";
@@ -789,11 +797,225 @@ function attachCardHandlers() {
   });
 }
 
+async function triggerMokrisRefresh() {
+  const btn = $("btn-refresh-mokris");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Verifying 7 sites…";
+  }
+  try {
+    let token = sessionStorage.getItem("ai_dev_signal_admin_token") || "";
+    let res = await fetch("/api/mokris/refresh", {
+      method: "POST",
+      headers: token ? { "X-Admin-Token": token } : {},
+    });
+
+    if (res.status === 401) {
+      const input = window.prompt("This Worker protects refresh with ADMIN_TOKEN. Enter your admin token:");
+      if (!input) {
+        showToast("Refresh canceled");
+        return;
+      }
+      token = input.trim();
+      res = await fetch("/api/mokris/refresh", {
+        method: "POST",
+        headers: { "X-Admin-Token": token },
+      });
+      if (res.ok) sessionStorage.setItem("ai_dev_signal_admin_token", token);
+    }
+
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+
+    if (body.data) state.mokrisData = body.data;
+    render();
+    if (body.updated) {
+      showToast(`data.json updated (${body.data.stories.length} verified stories)`);
+    } else {
+      showToast(body.reason || "Source failed — kept previous data.json unchanged");
+    }
+  } catch (err) {
+    showToast(`Top 5 refresh failed: ${err.message}`);
+  } finally {
+    const b = $("btn-refresh-mokris");
+    if (b) {
+      b.disabled = false;
+      b.textContent = "Refresh Top 5";
+    }
+  }
+}
+
+function renderMokrisPanel() {
+  const mount = $("mokris-panel");
+  if (state.category !== "mokris") {
+    mount.classList.add("hidden");
+    mount.innerHTML = "";
+    return false;
+  }
+
+  mount.classList.remove("hidden");
+  const data = state.mokrisData;
+  if (!data) {
+    mount.innerHTML = `<div class="empty-state"><p class="empty-title">Loading Top 5 + Mokris…</p></div>`;
+    return true;
+  }
+
+  const idea = data.mokrisVideoIdea;
+  const stories = data.stories || [];
+  const checks = data.sourceChecks || [];
+
+  const ideaHtml = idea
+    ? `
+      <article class="mokris-idea-card thai-copy">
+        <div class="card-meta">
+          <div class="badge-group">
+            <span class="badge badge-official">Thai Mokris Video Idea</span>
+            <span class="mono-tag">${escapeHtml(idea.preset)}</span>
+            <span class="mono-tag">${escapeHtml(idea.format)}</span>
+          </div>
+          <button id="btn-copy-mokris-idea" class="pill-btn">Copy Thai Pitch</button>
+        </div>
+
+        <h2 class="mokris-idea-title">${escapeHtml(idea.titleTh)}</h2>
+
+        <div class="mokris-hook-box">
+          <div class="card-label">Hook (3 วินาทีแรก)</div>
+          <div>${escapeHtml(idea.hookTh)}</div>
+        </div>
+
+        <p class="card-prose"><strong>มุมเล่าเรื่อง:</strong> ${escapeHtml(idea.angleTh)}</p>
+
+        <div>
+          <div class="card-label">Script Beats</div>
+          <ol class="mokris-beats">
+            ${(idea.beatsTh || []).map((b) => `<li>${escapeHtml(b)}</li>`).join("")}
+          </ol>
+        </div>
+
+        <p class="card-prose"><strong>CTA:</strong> ${escapeHtml(idea.ctaTh)}</p>
+
+        <div class="card-footer">
+          <a href="${escapeHtml(idea.basedOnStoryUrl)}" target="_blank" rel="noopener noreferrer" class="source-chip">
+            Based on: ${escapeHtml(idea.basedOnStoryTitle)} ↗
+          </a>
+        </div>
+      </article>
+    `
+    : "";
+
+  const storiesHtml = stories
+    .map((s, idx) => {
+      const verifyLabel =
+        s.confirmationMethod === "2_outlets"
+          ? `✓ Confirmed by ${s.confirmedBy.length} outlets`
+          : "✓ Confirmed on own page";
+      return `
+        <article class="mokris-story-card">
+          <div class="card-meta">
+            <div class="badge-group">
+              <span class="mono-stat">0${idx + 1}/0${stories.length}</span>
+              <span class="badge badge-community">${escapeHtml(s.trackLabel)}</span>
+              <span class="verify-badge">${escapeHtml(verifyLabel)}</span>
+              <span class="mono-tag">${escapeHtml(s.domain)}</span>
+            </div>
+            <span class="mono-stat">${escapeHtml((s.publishedAt || "").slice(0, 10))}</span>
+          </div>
+
+          <h3 class="mokris-story-title">
+            <a href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.title)} ↗</a>
+          </h3>
+
+          <p class="card-prose">${escapeHtml(s.summary)}</p>
+
+          <div class="card-footer">
+            <div class="source-links">
+              <a href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer" class="source-chip">
+                ${escapeHtml(s.sourceName)} ↗
+              </a>
+              ${(s.confirmedBy || [])
+                .map((c) => `<span class="mono-tag">${escapeHtml(c)}</span>`)
+                .join("")}
+            </div>
+          </div>
+        </article>
+      `;
+    })
+    .join("");
+
+  const checksHtml = checks
+    .map((c) => {
+      const ok = c.status === "ok";
+      return `<span class="mono-tag ${ok ? "" : "tag-danger"}">${ok ? "✓" : "✕"} ${escapeHtml(c.name)} (${c.itemsIn48h})</span>`;
+    })
+    .join("");
+
+  mount.innerHTML = `
+    <div class="mokris-topbar">
+      <div class="mokris-topbar-meta">
+        <span class="status-chip">${data.sourceMode === "live" ? "LIVE 48H" : "SEEDED"}</span>
+        <span class="mono-stat">Issue ${escapeHtml(data.issueDate)} · ${stories.length}/5 verified stories · ${data.skippedFromYesterdayCount || 0} skipped from yesterday</span>
+      </div>
+      <div class="mokris-topbar-actions">
+        <a href="/data.json" target="_blank" rel="noopener noreferrer" class="icon-pill">data.json ↗</a>
+        <button id="btn-refresh-mokris" class="primary-btn">Refresh Top 5</button>
+      </div>
+    </div>
+
+    ${ideaHtml}
+
+    <div class="mokris-story-list">
+      ${storiesHtml}
+    </div>
+
+    <div class="site-health-row">
+      <span class="card-label" style="margin:0 6px 0 0">7 Allowed Sites (Atomic Guard):</span>
+      ${checksHtml}
+    </div>
+  `;
+
+  const copyBtn = $("btn-copy-mokris-idea");
+  if (copyBtn && idea) {
+    copyBtn.addEventListener("click", () => {
+      const pitch = [
+        `[${idea.preset} · ${idea.format}]`,
+        `Title: ${idea.titleTh}`,
+        `Hook: ${idea.hookTh}`,
+        `Angle: ${idea.angleTh}`,
+        `Beats:\n${(idea.beatsTh || []).map((b, i) => `${i + 1}. ${b}`).join("\n")}`,
+        `CTA: ${idea.ctaTh}`,
+        `Source: ${idea.basedOnStoryUrl}`,
+      ].join("\n\n");
+      copyTextSafe(pitch, "Thai Mokris video pitch copied");
+    });
+  }
+
+  const refreshBtn = $("btn-refresh-mokris");
+  if (refreshBtn) {
+    refreshBtn.addEventListener("click", triggerMokrisRefresh);
+  }
+
+  return true;
+}
+
 function render() {
   if (!state.edition) return;
   renderCategories();
   renderHighlights();
   renderAudit();
+
+  const container = $("feed-container");
+  const empty = $("empty-state");
+
+  if (renderMokrisPanel()) {
+    container.innerHTML = "";
+    $("skills-directory").classList.add("hidden");
+    $("skills-directory").innerHTML = "";
+    empty.classList.add("hidden");
+    const count = state.mokrisData?.stories?.length || 0;
+    $("results-meta").textContent = `${count} verified Top 5 stories (48h · 7 allowed sites) + 1 Thai Mokris idea`;
+    updateNavCounter(0);
+    return;
+  }
 
   const baseItems = getBaseFilteredItems();
   const items = getFilteredItems();
@@ -832,9 +1054,6 @@ function render() {
   $("btn-mode-briefing").classList.toggle("active", state.mode === "briefing");
   $("btn-mode-scroll").setAttribute("aria-selected", String(state.mode === "scroll"));
   $("btn-mode-briefing").setAttribute("aria-selected", String(state.mode === "briefing"));
-
-  const container = $("feed-container");
-  const empty = $("empty-state");
 
   if (!items.length && renderedSkillsCount === 0) {
     container.innerHTML = "";
@@ -1000,13 +1219,17 @@ async function copyTextSafe(text, successMsg) {
 
 async function loadEditionsAndNews(dateParam = "") {
   try {
-    const [editionsRes, newsRes] = await Promise.all([
+    const [editionsRes, newsRes, mokrisRes] = await Promise.all([
       fetch("/api/editions"),
       fetch(dateParam ? `/api/news?date=${encodeURIComponent(dateParam)}` : "/api/news"),
+      fetch("/data.json").catch(() => null),
     ]);
     if (editionsRes.ok) {
       const data = await editionsRes.json();
       state.editionsList = data.editions || [];
+    }
+    if (mokrisRes && mokrisRes.ok) {
+      state.mokrisData = await mokrisRes.json();
     }
     if (!newsRes.ok) throw new Error(`HTTP ${newsRes.status}`);
     state.edition = await newsRes.json();
