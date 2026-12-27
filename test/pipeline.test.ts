@@ -186,4 +186,44 @@ describe("Cloudflare Worker API endpoints", () => {
     );
     expect(res.status).toBe(401);
   });
+
+  it("serves compact widget JSON from GET /api/widget with category filtering", async () => {
+    const res = await worker.fetch(
+      new Request("https://example.workers.dev/api/widget?category=anthropic&limit=3"),
+      {},
+      dummyCtx
+    );
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as {
+      category: string;
+      items: Array<{ category: string; appUrl: string }>;
+    };
+    expect(json.category).toBe("anthropic");
+    expect(json.items.length).toBeGreaterThan(0);
+    expect(json.items.length).toBeLessThanOrEqual(3);
+    expect(json.items.every((i) => i.category === "anthropic")).toBe(true);
+    expect(json.items[0].appUrl).toContain("https://example.workers.dev/?cat=anthropic#card-");
+  });
+
+  it("serves valid RSS 2.0 XML from GET /rss.xml", async () => {
+    const res = await worker.fetch(new Request("https://example.workers.dev/rss.xml"), {}, dummyCtx);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toContain("application/rss+xml");
+    const xml = await res.text();
+    expect(xml).toContain("<rss version=\"2.0\"");
+    expect(xml).toContain("<channel>");
+    expect(xml).toContain("<item>");
+    expect(xml).toContain("https://example.workers.dev/rss.xml");
+  });
+
+  it("serves syntactically valid Scriptable widget JS from GET /scriptable.js", async () => {
+    const res = await worker.fetch(new Request("https://example.workers.dev/scriptable.js"), {}, dummyCtx);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toContain("text/javascript");
+    const code = await res.text();
+    expect(code).toContain('const BASE_URL = "https://example.workers.dev";');
+    expect(code).toContain("Script.setWidget(widget)");
+    // Wrap top-level await in async function to verify clean JS syntax
+    expect(() => new Function(`return async () => {\n${code}\n}`)).not.toThrow();
+  });
 });

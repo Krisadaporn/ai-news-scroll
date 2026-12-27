@@ -3,6 +3,7 @@ import { SEED_EDITION } from "./seed";
 import { COMMUNITY_SKILLS } from "./skills";
 import { collectAllSources } from "./sources";
 import type { DailyEdition, EditionIndexEntry, Env } from "./types";
+import { buildRssXml, buildScriptableCode, buildWidgetPayload } from "./widget";
 
 const LATEST_KEY = "edition:latest";
 const INDEX_KEY = "editions:index";
@@ -140,6 +141,45 @@ export default {
       const dateParam = url.searchParams.get("date");
       const edition = await getEdition(env, dateParam);
       return jsonResponse(edition, 200, "public, max-age=120");
+    }
+
+    if (url.pathname === "/api/widget" && request.method === "GET") {
+      const edition = await getEdition(env);
+      const payload = buildWidgetPayload(
+        edition,
+        url.origin,
+        url.searchParams.get("category"),
+        url.searchParams.get("limit")
+      );
+      return jsonResponse(payload, 200, "public, max-age=120");
+    }
+
+    if ((url.pathname === "/rss.xml" || url.pathname === "/api/rss.xml") && request.method === "GET") {
+      const edition = await getEdition(env);
+      const xml = buildRssXml(edition, url.origin, url.searchParams.get("category"));
+      return new Response(xml, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/rss+xml; charset=utf-8",
+          "Cache-Control": "public, max-age=300",
+          "Access-Control-Allow-Origin": "*",
+        },
+      });
+    }
+
+    if (
+      (url.pathname === "/scriptable.js" || url.pathname === "/api/widget/scriptable.js") &&
+      request.method === "GET"
+    ) {
+      const code = buildScriptableCode(url.origin);
+      return new Response(code, {
+        status: 200,
+        headers: {
+          "Content-Type": "text/javascript; charset=utf-8",
+          "Cache-Control": "public, max-age=300",
+          "Access-Control-Allow-Origin": "*",
+        },
+      });
     }
 
     if (url.pathname === "/api/refresh" && request.method === "POST") {

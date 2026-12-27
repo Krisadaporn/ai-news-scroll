@@ -2,14 +2,23 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>AI Dev Signal — Daily 24h Developer News Scroll</title>
   <meta name="description" content="Daily auto-updating AI developer news scroll covering Claude, OpenAI, Codex, Google Antigravity, MCP, Community Skills, Tech Era Podcasts, and DevOps." />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="AI Dev Signal" />
+  <meta name="theme-color" content="#f9f9f7" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
   <link rel="manifest" href="/manifest.json" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+  <link rel="alternate" type="application/rss+xml" title="AI Dev Signal RSS Feed" href="/rss.xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=5" />
+  <link rel="stylesheet" href="/styles.css?v=6" />
 </head>
 <body>
   <!-- Top Reading Progress Rail -->
@@ -49,6 +58,11 @@
         <button id="btn-refresh" class="icon-pill" title="Fetch fresh 24h updates now">
           <svg id="refresh-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
           <span class="hide-sm">Refresh</span>
+        </button>
+
+        <button id="btn-widget-modal" class="icon-pill" title="Add to iPhone Home Screen Widget & RSS">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span class="hide-sm">Widget</span>
         </button>
 
         <button id="btn-theme" class="icon-btn" title="Toggle theme (T)" aria-label="Toggle light and dark theme">
@@ -169,6 +183,7 @@
         <span><kbd>J</kbd><kbd>K</kbd> Scroll</span>
         <span><kbd>M</kbd> Done</span>
         <span><kbd>U</kbd> Unread</span>
+        <a href="/rss.xml" target="_blank" rel="noopener noreferrer" class="feed-link">RSS ↗</a>
         <a href="/api/feed.json" target="_blank" rel="noopener noreferrer" class="feed-link">JSON ↗</a>
       </div>
     </div>
@@ -225,11 +240,105 @@
     <button id="btn-scroll-top" class="nav-pill-btn muted" title="Back to top">Top</button>
   </nav>
 
+  <!-- iPhone Home Screen Widget, RSS & PWA Setup Sheet -->
+  <div id="widget-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="widget-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <div>
+          <h2 id="widget-modal-title">iPhone Widget &amp; Home Screen</h2>
+          <p class="subtitle">Live Small, Medium, Large &amp; Lock Screen widgets — free, no Xcode needed</p>
+        </div>
+        <button id="btn-close-widget-modal" class="icon-btn" aria-label="Close widget setup">✕</button>
+      </div>
+
+      <div class="segmented modal-tabs" role="tablist" aria-label="iPhone setup options">
+        <button class="seg-btn active" data-widget-tab="scriptable" role="tab" aria-selected="true">iOS Widget</button>
+        <button class="seg-btn" data-widget-tab="rss" role="tab" aria-selected="false">RSS Feed</button>
+        <button class="seg-btn" data-widget-tab="pwa" role="tab" aria-selected="false">App Icon</button>
+      </div>
+
+      <div id="panel-scriptable" class="modal-panel">
+        <p class="modal-lead">
+          Uses the free <strong>Scriptable</strong> iOS app to render native Small, Medium, Large, and Lock Screen widgets with dark/light mode, priority badges, and tap-to-open cards.
+        </p>
+        <ol class="step-list">
+          <li>
+            Install free <a href="https://apps.apple.com/app/scriptable/id1405459188" target="_blank" rel="noopener noreferrer"><strong>Scriptable</strong> on the App Store ↗</a>.
+          </li>
+          <li>
+            Tap <strong>Copy Widget Script</strong> below, open Scriptable, tap <strong>+</strong>, paste, and name it <code>AI Dev Signal</code>.
+          </li>
+          <li>
+            Long-press your iPhone Home Screen → <strong>+</strong> → <strong>Scriptable</strong> → pick Small, Medium, or Large → tap the widget → select <code>AI Dev Signal</code> and set <em>When Interacting</em> to <strong>Open URL</strong>.
+          </li>
+        </ol>
+
+        <div class="modal-actions">
+          <button id="btn-copy-scriptable" class="primary-btn">Copy Widget Script</button>
+          <a href="/scriptable.js" target="_blank" rel="noopener noreferrer" class="icon-pill">View Raw Script ↗</a>
+        </div>
+
+        <div class="param-box">
+          <div class="card-label">Optional Widget Parameter (pin a specific track)</div>
+          <div class="param-chips">
+            <span class="mono-tag">all</span>
+            <span class="mono-tag">anthropic</span>
+            <span class="mono-tag">openai</span>
+            <span class="mono-tag">antigravity</span>
+            <span class="mono-tag">podcasts</span>
+            <span class="mono-tag">skills</span>
+            <span class="mono-tag">devops</span>
+            <span class="mono-tag">breaking</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="panel-rss" class="modal-panel hidden">
+        <p class="modal-lead">
+          Subscribe in any iPhone RSS widget app like <strong>NetNewsWire</strong> (free), <strong>Reeder</strong>, or <strong>Feedly</strong>.
+        </p>
+        <div class="rss-picker">
+          <label for="rss-category-select" class="card-label">Track Filter</label>
+          <select id="rss-category-select" class="control-select">
+            <option value="all">All Signals</option>
+            <option value="anthropic">Anthropic / Claude</option>
+            <option value="openai">OpenAI / Codex</option>
+            <option value="antigravity">Google Antigravity</option>
+            <option value="podcasts">Tech Era Podcasts (with Audio)</option>
+            <option value="skills">Community Skills</option>
+            <option value="mcp">MCP &amp; Hooks</option>
+            <option value="devops">DevOps &amp; Security</option>
+            <option value="breaking">Breaking Changes</option>
+          </select>
+        </div>
+        <div class="copy-row">
+          <input id="rss-url-input" type="text" readonly class="copy-input" aria-label="RSS feed URL" />
+          <button id="btn-copy-rss" class="primary-btn">Copy</button>
+        </div>
+        <div class="modal-actions">
+          <a id="rss-open-link" href="/rss.xml" target="_blank" rel="noopener noreferrer" class="icon-pill">Open RSS XML ↗</a>
+          <a href="/api/widget" target="_blank" rel="noopener noreferrer" class="icon-pill">Widget JSON API ↗</a>
+        </div>
+      </div>
+
+      <div id="panel-pwa" class="modal-panel hidden">
+        <p class="modal-lead">
+          Add <strong>AI Dev Signal</strong> as a full-screen app icon on your iPhone Home Screen (no Safari bars, native swipe-to-clear feel).
+        </p>
+        <ol class="step-list">
+          <li>Open this page in <strong>Safari</strong> on your iPhone.</li>
+          <li>Tap the <strong>Share</strong> button (square with up arrow) at the bottom of Safari.</li>
+          <li>Scroll down and tap <strong>Add to Home Screen</strong> → <strong>Add</strong>.</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast" role="status" aria-live="polite">
     <span id="toast-msg"></span>
     <button id="toast-undo" class="toast-undo hidden">Undo</button>
   </div>
 
-  <script src="/app.js?v=5" defer></script>
+  <script src="/app.js?v=6" defer></script>
 </body>
 </html>

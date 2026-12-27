@@ -892,6 +892,112 @@ function updateScrollProgress() {
   $("reading-progress-fill").style.width = `${pct.toFixed(1)}%`;
 }
 
+let cachedScriptableCode = "";
+let initialDeepLinkHandled = false;
+
+function applyDeepLinkIfPresent() {
+  if (initialDeepLinkHandled || !state.edition) return;
+  initialDeepLinkHandled = true;
+
+  const params = new URLSearchParams(window.location.search);
+  const catParam = (params.get("cat") || "").trim().toLowerCase();
+  if (catParam && CATEGORIES.some((c) => c.id === catParam)) {
+    state.category = catParam;
+  }
+
+  const hash = window.location.hash || "";
+  let targetCardId = "";
+  if (hash.startsWith("#card-")) {
+    targetCardId = decodeURIComponent(hash.slice(6));
+    const exists = state.edition.items.some((i) => i.id === targetCardId);
+    if (exists && state.hideRead && state.read.has(targetCardId)) {
+      state.hideRead = false;
+    }
+  }
+
+  render();
+
+  if (targetCardId) {
+    setTimeout(() => {
+      const card = document.getElementById(`card-${targetCardId}`);
+      if (card) {
+        card.scrollIntoView({ behavior: "smooth", block: "start" });
+        card.classList.add("deep-linked");
+        setTimeout(() => card.classList.remove("deep-linked"), 2400);
+      }
+    }, 60);
+  }
+
+  if (params.get("widget") === "1") {
+    openWidgetModal("scriptable");
+  }
+}
+
+function updateRssUrlDisplay() {
+  const cat = $("rss-category-select").value || "all";
+  const url =
+    cat === "all"
+      ? `${window.location.origin}/rss.xml`
+      : `${window.location.origin}/rss.xml?category=${encodeURIComponent(cat)}`;
+  $("rss-url-input").value = url;
+  $("rss-open-link").href = url;
+}
+
+function switchWidgetTab(tabName) {
+  document.querySelectorAll("[data-widget-tab]").forEach((btn) => {
+    const active = btn.dataset.widgetTab === tabName;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", String(active));
+  });
+  ["scriptable", "rss", "pwa"].forEach((id) => {
+    const panel = $(`panel-${id}`);
+    if (panel) panel.classList.toggle("hidden", id !== tabName);
+  });
+}
+
+function openWidgetModal(defaultTab = "scriptable") {
+  $("widget-modal").classList.remove("hidden");
+  switchWidgetTab(defaultTab);
+  updateRssUrlDisplay();
+  // Pre-fetch Scriptable code so iOS Safari clipboard copy stays inside tap gesture
+  if (!cachedScriptableCode) {
+    fetch("/scriptable.js")
+      .then((res) => (res.ok ? res.text() : ""))
+      .then((text) => {
+        if (text) cachedScriptableCode = text;
+      })
+      .catch(() => {});
+  }
+}
+
+function closeWidgetModal() {
+  $("widget-modal").classList.add("hidden");
+}
+
+async function copyTextSafe(text, successMsg) {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(successMsg);
+    return true;
+  } catch {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+      showToast(successMsg);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
 async function loadEditionsAndNews(dateParam = "") {
   try {
     const [editionsRes, newsRes] = await Promise.all([
@@ -906,7 +1012,11 @@ async function loadEditionsAndNews(dateParam = "") {
     state.edition = await newsRes.json();
     state.selectedDate = state.edition.editionDate;
     renderEditionSelector();
-    render();
+    if (!initialDeepLinkHandled) {
+      applyDeepLinkIfPresent();
+    } else {
+      render();
+    }
   } catch (err) {
     $("results-meta").textContent = `Failed to load feed: ${err.message}`;
   }
@@ -961,6 +1071,34 @@ $("btn-mode-scroll").addEventListener("click", () => { state.mode = "scroll"; re
 $("btn-mode-briefing").addEventListener("click", () => { state.mode = "briefing"; render(); });
 $("btn-theme").addEventListener("click", toggleTheme);
 $("btn-refresh").addEventListener("click", triggerLiveRefresh);
+$("btn-widget-modal").addEventListener("click", () => openWidgetModal("scriptable"));
+$("btn-close-widget-modal").addEventListener("click", closeWidgetModal);
+$("widget-modal").addEventListener("click", (e) => {
+  if (e.target === $("widget-modal")) closeWidgetModal();
+});
+document.querySelectorAll("[data-widget-tab]").forEach((btn) => {
+  btn.addEventListener("click", () => switchWidgetTab(btn.dataset.widgetTab));
+});
+$("btn-copy-scriptable").addEventListener("click", async () => {
+  if (cachedScriptableCode) {
+    const ok = await copyTextSafe(cachedScriptableCode, "Widget script copied! Paste in Scriptable.");
+    if (!ok) window.open("/scriptable.js", "_blank", "noopener");
+    return;
+  }
+  try {
+    const res = await fetch("/scriptable.js");
+    const text = await res.text();
+    cachedScriptableCode = text;
+    const ok = await copyTextSafe(text, "Widget script copied! Paste in Scriptable.");
+    if (!ok) window.open("/scriptable.js", "_blank", "noopener");
+  } catch {
+    showToast("Could not load script — open Raw Script link");
+  }
+});
+$("rss-category-select").addEventListener("change", updateRssUrlDisplay);
+$("btn-copy-rss").addEventListener("click", () => {
+  copyTextSafe($("rss-url-input").value, "RSS feed URL copied");
+});
 $("btn-search-toggle").addEventListener("click", () => setDrawerOpen(!state.drawerOpen, !state.drawerOpen));
 $("btn-filters-toggle").addEventListener("click", () => setDrawerOpen(!state.drawerOpen, false));
 $("btn-clear-search").addEventListener("click", () => {
@@ -1027,6 +1165,10 @@ $("btn-scroll-top").addEventListener("click", () => window.scrollTo({ top: 0, be
 window.addEventListener("scroll", updateScrollProgress, { passive: true });
 
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !$("widget-modal").classList.contains("hidden")) {
+    closeWidgetModal();
+    return;
+  }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
     setDrawerOpen(true, true);
