@@ -374,3 +374,102 @@ describe("Top 5 (48h) + 7 Allowed Sites + Thai Mokris Atomic Pipeline", () => {
     expect(result.data.mokrisVideoIdea.titleTh).toContain("Coding Agent");
   });
 });
+
+describe("Cloudflare Zero Trust Access & Security", () => {
+  const dummyCtx = {
+    waitUntil: () => {},
+    passThroughOnException: () => {},
+  } as unknown as ExecutionContext;
+
+  function toBase64Url(input: Uint8Array | string): string {
+    const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
+    let bin = "";
+    for (const b of bytes) bin += String.fromCharCode(b);
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  it("blocks unauthenticated requests with 403 when Zero Trust ACCESS_TEAM_DOMAIN + ACCESS_AUD are configured", async () => {
+    const ztEnv = {
+      ACCESS_TEAM_DOMAIN: "mokris.cloudflareaccess.com",
+      ACCESS_AUD: "aud-test-12345",
+    };
+
+    const apiRes = await worker.fetch(new Request("https://example.workers.dev/api/news"), ztEnv, dummyCtx);
+    expect(apiRes.status).toBe(403);
+    expect(apiRes.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(apiRes.headers.get("X-Frame-Options")).toBe("DENY");
+    expect(apiRes.headers.get("Cache-Control")).toBe("private, no-store");
+
+    const rootRes = await worker.fetch(new Request("https://example.workers.dev/"), ztEnv, dummyCtx);
+    expect(rootRes.status).toBe(403);
+  });
+
+  it("verifies a valid RS256 Cloudflare Access JWT and allows widget token bypass on /api/widget", async () => {
+    const { authorizeRequest } = await import("../src/security");
+    const keyPair = (await crypto.subtle.generateKey(
+      {
+        name: "RSASSA-PKCS1-v1_5",
+        modulusLength: 2048,
+        publicExponent: new Uint8Array([1, 0, 1]),
+        hash: "SHA-256",
+      },
+      true,
+      ["sign", "verify"]
+    )) as CryptoKeyPair;
+    const exported = (await crypto.subtle.exportKey("jwk", keyPair.publicKey)) as JsonWebKey;
+    const publicJwk = { ...exported, kid: "test-kid-1" };
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    const header = toBase64Url(JSON.stringify({ alg: "RS256", kid: "test-kid-1", typ: "JWT" }));
+    const payload = toBase64Url(
+      JSON.stringify({
+        aud: ["aud-test-12345"],
+        iss: "https://mokris.cloudflareaccess.com",
+        exp: nowSec + 300,
+        email: "owner@example.com",
+      })
+    );
+    const sigBuf = await crypto.subtle.sign(
+      "RSASSA-PKCS1-v1_5",
+      keyPair.privateKey,
+      new TextEncoder().encode(`${header}.${payload}`)
+    );
+    const validJwt = `${header}.${payload}.${toBase64Url(new Uint8Array(sigBuf))}`;
+
+    const ztEnv = {
+      ACCESS_TEAM_DOMAIN: "mokris.cloudflareaccess.com",
+      ACCESS_AUD: "aud-test-12345",
+      WIDGET_TOKEN: "my-secret-widget-token",
+    };
+
+    const okAuth = await authorizeRequest(
+      new Request("https://example.workers.dev/api/news", {
+        headers: { "Cf-Access-Jwt-Assertion": validJwt },
+      }),
+      ztEnv,
+      { nowSec, jwksKeys: [publicJwk] }
+    );
+    expect(okAuth.allowed).toBe(true);
+    expect(okAuth.accessIdentity).toBe("owner@example.com");
+
+    // Wrong audience should fail
+    const badAudAuth = await authorizeRequest(
+      new Request("https://example.workers.dev/api/news", {
+        headers: { "Cf-Access-Jwt-Assertion": validJwt },
+      }),
+      { ...ztEnv, ACCESS_AUD: "different-aud" },
+      { nowSec, jwksKeys: [publicJwk] }
+    );
+    expect(badAudAuth.allowed).toBe(false);
+    expect(badAudAuth.status).toBe(403);
+
+    // Valid WIDGET_TOKEN unlocks /api/widget even under Zero Trust
+    const widgetRes = await worker.fetch(
+      new Request("https://example.workers.dev/api/widget?token=my-secret-widget-token"),
+      ztEnv,
+      dummyCtx
+    );
+    expect(widgetRes.status).toBe(200);
+    expect(widgetRes.headers.get("Cache-Control")).toBe("private, no-store");
+  });
+});

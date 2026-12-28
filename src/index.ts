@@ -5,6 +5,13 @@ import {
   SEED_MOKRIS_DATA,
 } from "./mokris";
 import { buildDailyEdition } from "./pipeline";
+import {
+  authorizeRequest,
+  hasValidAdminToken,
+  isZeroTrustConfigured,
+  resolveCorsOrigin,
+  withSecurityHeaders,
+} from "./security";
 import { SEED_EDITION } from "./seed";
 import { COMMUNITY_SKILLS } from "./skills";
 import { collectAllSources } from "./sources";
@@ -16,17 +23,25 @@ const INDEX_KEY = "editions:index";
 const MOKRIS_DATA_KEY = "mokris:data.json";
 const MAX_ARCHIVE_DAYS = 30;
 
-function jsonResponse(data: unknown, status = 200, cacheControl = "public, max-age=120"): Response {
-  return new Response(JSON.stringify(data, null, 2), {
+function jsonResponse(
+  data: unknown,
+  request: Request,
+  env: Env,
+  status = 200,
+  cacheControl = "public, max-age=120"
+): Response {
+  const res = new Response(JSON.stringify(data, null, 2), {
     status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": cacheControl,
-      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Origin": resolveCorsOrigin(request, env),
       "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Admin-Token",
+      "Access-Control-Allow-Headers":
+        "Content-Type, Authorization, X-Admin-Token, X-Widget-Token, CF-Access-Client-Id, CF-Access-Client-Secret",
     },
   });
+  return withSecurityHeaders(res, env);
 }
 
 function editionKey(dateStr: string): string {
@@ -139,15 +154,12 @@ export async function runMokrisAtomicUpdate(env: Env, now = new Date()): Promise
   return result;
 }
 
-function isAuthorizedRefresh(request: Request, env: Env): boolean {
+function isAuthorizedRefresh(request: Request, env: Env, hasVerifiedZeroTrustUser: boolean): boolean {
+  // If user is authenticated via verified Cloudflare Zero Trust JWT, allow manual refresh seamlessly.
+  if (hasVerifiedZeroTrustUser) return true;
   // If ADMIN_TOKEN is not configured (e.g., local dev), allow manual refresh.
-  // In production, set `wrangler secret put ADMIN_TOKEN` to protect POST /api/refresh.
   if (!env.ADMIN_TOKEN) return true;
-  const headerToken =
-    request.headers.get("X-Admin-Token") ||
-    request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") ||
-    "";
-  return headerToken.length > 0 && headerToken === env.ADMIN_TOKEN;
+  return hasValidAdminToken(request, env);
 }
 
 export default {
@@ -155,7 +167,23 @@ export default {
     const url = new URL(request.url);
 
     if (request.method === "OPTIONS" && (url.pathname.startsWith("/api/") || url.pathname === "/data.json")) {
-      return jsonResponse({ ok: true }, 204, "no-store");
+      return jsonResponse({ ok: true }, request, env, 204, "no-store");
+    }
+
+    // Defense-in-depth Cloudflare Zero Trust Access JWT & optional WIDGET_TOKEN gate
+    const auth = await authorizeRequest(request, env);
+    if (!auth.allowed) {
+      const status = auth.status || 403;
+      if (url.pathname.startsWith("/api/") || url.pathname === "/data.json") {
+        return jsonResponse({ error: auth.reason || "Forbidden" }, request, env, status, "no-store");
+      }
+      return withSecurityHeaders(
+        new Response(auth.reason || "Forbidden: Cloudflare Zero Trust Access required.", {
+          status,
+          headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
+        }),
+        env
+      );
     }
 
     if (url.pathname === "/api/health" && request.method === "GET") {
@@ -170,9 +198,13 @@ export default {
           mokrisStoriesCount: mokris.stories.length,
           cronSchedule: env.CRON_SCHEDULE_LABEL || "Daily at 14:00 UTC (06:00 PT)",
           kvConfigured: Boolean(env.NEWS_KV),
-          refreshProtected: Boolean(env.ADMIN_TOKEN),
+          zeroTrustEnforced: isZeroTrustConfigured(env),
+          widgetTokenProtected: Boolean(env.WIDGET_TOKEN?.trim()),
+          refreshProtected: Boolean(env.ADMIN_TOKEN || isZeroTrustConfigured(env)),
           aiEnrichmentEnabled: Boolean(env.OPENAI_API_KEY || env.ANTHROPIC_API_KEY),
         },
+        request,
+        env,
         200,
         "no-store"
       );
@@ -180,23 +212,29 @@ export default {
 
     if (url.pathname === "/api/editions" && request.method === "GET") {
       const editions = await getEditionsIndex(env);
-      return jsonResponse({ editions }, 200, "public, max-age=120");
+      return jsonResponse({ editions }, request, env, 200, "public, max-age=120");
     }
 
     if ((url.pathname === "/api/news" || url.pathname === "/api/feed.json") && request.method === "GET") {
       const dateParam = url.searchParams.get("date");
       const edition = await getEdition(env, dateParam);
-      return jsonResponse(edition, 200, "public, max-age=120");
+      return jsonResponse(edition, request, env, 200, "public, max-age=120");
     }
 
     if ((url.pathname === "/data.json" || url.pathname === "/api/mokris/data.json") && request.method === "GET") {
       const mokris = await getMokrisData(env);
-      return jsonResponse(mokris, 200, "public, max-age=120");
+      return jsonResponse(mokris, request, env, 200, "public, max-age=120");
     }
 
     if (url.pathname === "/api/mokris/refresh" && request.method === "POST") {
-      if (!isAuthorizedRefresh(request, env)) {
-        return jsonResponse({ error: "Unauthorized. Provide valid X-Admin-Token header." }, 401, "no-store");
+      if (!isAuthorizedRefresh(request, env, Boolean(auth.accessIdentity))) {
+        return jsonResponse(
+          { error: "Unauthorized. Provide valid X-Admin-Token header." },
+          request,
+          env,
+          401,
+          "no-store"
+        );
       }
       const result = await runMokrisAtomicUpdate(env);
       return jsonResponse(
@@ -208,6 +246,8 @@ export default {
           failedSources: result.failedSources,
           data: result.data,
         },
+        request,
+        env,
         200,
         "no-store"
       );
@@ -244,6 +284,8 @@ export default {
             latestPodcast: null,
             mokrisVideoIdea: mokris.mokrisVideoIdea,
           },
+          request,
+          env,
           200,
           "public, max-age=120"
         );
@@ -256,51 +298,66 @@ export default {
         url.searchParams.get("category"),
         url.searchParams.get("limit")
       );
-      return jsonResponse(payload, 200, "public, max-age=120");
+      return jsonResponse(payload, request, env, 200, "public, max-age=120");
     }
 
     if ((url.pathname === "/rss.xml" || url.pathname === "/api/rss.xml") && request.method === "GET") {
       const edition = await getEdition(env);
       const xml = buildRssXml(edition, url.origin, url.searchParams.get("category"));
-      return new Response(xml, {
-        status: 200,
-        headers: {
-          "Content-Type": "application/rss+xml; charset=utf-8",
-          "Cache-Control": "public, max-age=300",
-          "Access-Control-Allow-Origin": "*",
-        },
-      });
+      return withSecurityHeaders(
+        new Response(xml, {
+          status: 200,
+          headers: {
+            "Content-Type": "application/rss+xml; charset=utf-8",
+            "Cache-Control": "public, max-age=300",
+            "Access-Control-Allow-Origin": resolveCorsOrigin(request, env),
+          },
+        }),
+        env
+      );
     }
 
     if (
       (url.pathname === "/scriptable.js" || url.pathname === "/api/widget/scriptable.js") &&
       request.method === "GET"
     ) {
-      const code = buildScriptableCode(url.origin);
-      return new Response(code, {
-        status: 200,
-        headers: {
-          "Content-Type": "text/javascript; charset=utf-8",
-          "Cache-Control": "public, max-age=300",
-          "Access-Control-Allow-Origin": "*",
-        },
-      });
+      // Only pre-fill WIDGET_TOKEN into the downloaded script when caller is already authenticated via Zero Trust or Admin Token
+      const includeWidgetToken = Boolean(env.WIDGET_TOKEN && (auth.accessIdentity || auth.viaAdminToken));
+      const code = buildScriptableCode(url.origin, includeWidgetToken ? env.WIDGET_TOKEN : "");
+      return withSecurityHeaders(
+        new Response(code, {
+          status: 200,
+          headers: {
+            "Content-Type": "text/javascript; charset=utf-8",
+            "Cache-Control": includeWidgetToken ? "private, no-store" : "public, max-age=300",
+            "Access-Control-Allow-Origin": resolveCorsOrigin(request, env),
+          },
+        }),
+        env
+      );
     }
 
     if (url.pathname === "/api/refresh" && request.method === "POST") {
-      if (!isAuthorizedRefresh(request, env)) {
-        return jsonResponse({ error: "Unauthorized. Provide valid X-Admin-Token header." }, 401, "no-store");
+      if (!isAuthorizedRefresh(request, env, Boolean(auth.accessIdentity))) {
+        return jsonResponse(
+          { error: "Unauthorized. Provide valid X-Admin-Token header." },
+          request,
+          env,
+          401,
+          "no-store"
+        );
       }
       const edition = await runDailyUpdate(env);
-      return jsonResponse({ ok: true, edition }, 200, "no-store");
+      return jsonResponse({ ok: true, edition }, request, env, 200, "no-store");
     }
 
     // Serve static webapp assets via Cloudflare Workers Assets binding
     if (env.ASSETS) {
-      return env.ASSETS.fetch(request);
+      const assetRes = await env.ASSETS.fetch(request);
+      return withSecurityHeaders(assetRes, env);
     }
 
-    return new Response("Not Found", { status: 404 });
+    return withSecurityHeaders(new Response("Not Found", { status: 404 }), env);
   },
 
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {

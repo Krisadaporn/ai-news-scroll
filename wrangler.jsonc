@@ -7,7 +7,7 @@
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*", "/data.json", "/rss.xml", "/scriptable.js"]
+    "run_worker_first": true
   },
   "triggers": {
     // 14:00 UTC: Main 24h AI Dev Signal edition; 14:15 UTC: Atomic Top 5 + Thai Mokris data.json

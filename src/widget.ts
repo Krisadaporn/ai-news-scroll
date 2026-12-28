@@ -218,19 +218,25 @@ ${xmlItems}
 `;
 }
 
-export function buildScriptableCode(origin: string): string {
+export function buildScriptableCode(origin: string, widgetToken?: string): string {
   const baseOrigin = cleanOrigin(origin);
+  const safeToken = (widgetToken || "").replace(/["\\\r\n]/g, "");
   return `// AI Dev Signal — iPhone Home Screen & Lock Screen Widget (Scriptable)
 // Hosted by: ${baseOrigin}
 //
 // SETUP (1 minute):
 // 1. Paste this script into the free "Scriptable" iOS app and name it "AI Dev Signal".
-// 2. Long-press your iPhone Home Screen -> "+" -> Scriptable -> Small, Medium, or Large.
-// 3. Tap the widget -> Script: "AI Dev Signal" -> When Interacting: "Open URL".
-// 4. Optional Parameter: leave blank for All, or enter:
-//    anthropic | openai | antigravity | podcasts | skills | devops | mcp | breaking | community | pricing
+// 2. If your Worker is behind Cloudflare Zero Trust, paste your Service Token below
+//    (Zero Trust -> Access -> Service Auth -> Service Tokens).
+// 3. Long-press your iPhone Home Screen -> "+" -> Scriptable -> Small, Medium, or Large.
+// 4. Tap the widget -> Script: "AI Dev Signal" -> When Interacting: "Open URL".
+// 5. Optional Parameter: leave blank for All, or enter:
+//    top5 | anthropic | openai | antigravity | podcasts | skills | devops | mcp | breaking | community | pricing
 
 const BASE_URL = "${baseOrigin}";
+const CF_ACCESS_CLIENT_ID = "";     // Optional: Cloudflare Zero Trust Service Token Client ID
+const CF_ACCESS_CLIENT_SECRET = ""; // Optional: Cloudflare Zero Trust Service Token Client Secret
+const WIDGET_TOKEN = "${safeToken}"; // Optional: Worker WIDGET_TOKEN (if using a Zero Trust Bypass path)
 const CATEGORY = (args.widgetParameter || "all").trim().toLowerCase() || "all";
 const FAMILY = config.widgetFamily || "medium";
 
@@ -265,6 +271,17 @@ async function fetchWidgetData() {
   try {
     const req = new Request(endpoint);
     req.timeoutInterval = 12;
+    const headers = {};
+    if (CF_ACCESS_CLIENT_ID && CF_ACCESS_CLIENT_SECRET) {
+      headers["CF-Access-Client-Id"] = CF_ACCESS_CLIENT_ID;
+      headers["CF-Access-Client-Secret"] = CF_ACCESS_CLIENT_SECRET;
+    }
+    if (WIDGET_TOKEN) {
+      headers["X-Widget-Token"] = WIDGET_TOKEN;
+    }
+    if (Object.keys(headers).length > 0) {
+      req.headers = headers;
+    }
     const data = await req.loadJSON();
     if (data && Array.isArray(data.items)) {
       fm.writeString(cachePath, JSON.stringify(data));

@@ -99,7 +99,7 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Sync optional Worker runtime secrets
+      - name: Sync optional Worker runtime & Zero Trust secrets
         if: steps.wrangler_deploy.outputs.deployed == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -109,6 +109,10 @@ jobs:
           OPT_OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPT_ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           OPT_WORKER_GITHUB_TOKEN: ${{ secrets.WORKER_GITHUB_TOKEN }}
+          OPT_ACCESS_TEAM_DOMAIN: ${{ secrets.ACCESS_TEAM_DOMAIN || vars.ACCESS_TEAM_DOMAIN }}
+          OPT_ACCESS_AUD: ${{ secrets.ACCESS_AUD || vars.ACCESS_AUD }}
+          OPT_WIDGET_TOKEN: ${{ secrets.WIDGET_TOKEN }}
+          OPT_ALLOWED_ORIGIN: ${{ secrets.ALLOWED_ORIGIN || vars.ALLOWED_ORIGIN }}
         run: |
           node - <<'NODE' > /tmp/worker-secrets.json
           const secrets = {};
@@ -116,6 +120,10 @@ jobs:
           if (process.env.OPT_OPENAI_API_KEY) secrets.OPENAI_API_KEY = process.env.OPT_OPENAI_API_KEY;
           if (process.env.OPT_ANTHROPIC_API_KEY) secrets.ANTHROPIC_API_KEY = process.env.OPT_ANTHROPIC_API_KEY;
           if (process.env.OPT_WORKER_GITHUB_TOKEN) secrets.GITHUB_TOKEN = process.env.OPT_WORKER_GITHUB_TOKEN;
+          if (process.env.OPT_ACCESS_TEAM_DOMAIN) secrets.ACCESS_TEAM_DOMAIN = process.env.OPT_ACCESS_TEAM_DOMAIN;
+          if (process.env.OPT_ACCESS_AUD) secrets.ACCESS_AUD = process.env.OPT_ACCESS_AUD;
+          if (process.env.OPT_WIDGET_TOKEN) secrets.WIDGET_TOKEN = process.env.OPT_WIDGET_TOKEN;
+          if (process.env.OPT_ALLOWED_ORIGIN) secrets.ALLOWED_ORIGIN = process.env.OPT_ALLOWED_ORIGIN;
           process.stdout.write(JSON.stringify(secrets));
           NODE
 
@@ -126,7 +134,7 @@ jobs:
             fi
             npx wrangler secret bulk /tmp/worker-secrets.json "${ARGS[@]}"
           else
-            echo "No optional runtime secrets configured; skipping secret sync."
+            echo "No optional runtime or Zero Trust secrets configured; skipping secret sync."
           fi
           rm -f /tmp/worker-secrets.json
 
@@ -134,10 +142,34 @@ jobs:
         if: steps.wrangler_deploy.outputs.deployed == 'true' && steps.wrangler_deploy.outputs.worker_url != ''
         env:
           WORKER_URL: ${{ steps.wrangler_deploy.outputs.worker_url }}
+          ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+          ACCESS_TEAM_DOMAIN: ${{ secrets.ACCESS_TEAM_DOMAIN || vars.ACCESS_TEAM_DOMAIN }}
+          ACCESS_AUD: ${{ secrets.ACCESS_AUD || vars.ACCESS_AUD }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: |
           sleep 3
+          CURL_HEADERS=()
+          if [ -n "$ADMIN_TOKEN" ]; then
+            CURL_HEADERS+=(-H "X-Admin-Token: $ADMIN_TOKEN")
+          fi
+          if [ -n "$CF_ACCESS_CLIENT_ID" ] && [ -n "$CF_ACCESS_CLIENT_SECRET" ]; then
+            CURL_HEADERS+=(-H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET")
+          fi
+
+          # If Zero Trust is enabled and no CI auth header is provided, verify anonymous access is blocked (403/302)
+          if [ -n "$ACCESS_TEAM_DOMAIN" ] && [ -n "$ACCESS_AUD" ] && [ ${#CURL_HEADERS[@]} -eq 0 ]; then
+            CODE=$(curl -sS -o /dev/null -w "%{http_code}" "${WORKER_URL}/api/health")
+            echo "Zero Trust anonymous check GET /api/health -> HTTP ${CODE}"
+            if [ "$CODE" != "403" ] && [ "$CODE" != "302" ]; then
+              echo "::error::Expected 403 or 302 for unauthenticated Zero Trust request, got HTTP ${CODE}"
+              exit 1
+            fi
+            exit 0
+          fi
+
           for path in "/api/health" "/api/widget" "/data.json" "/rss.xml" "/scriptable.js"; do
-            CODE=$(curl -sS -o /dev/null -w "%{http_code}" "${WORKER_URL}${path}")
+            CODE=$(curl -sS "${CURL_HEADERS[@]}" -o /dev/null -w "%{http_code}" "${WORKER_URL}${path}")
             echo "GET ${path} -> HTTP ${CODE}"
             if [ "$CODE" != "200" ]; then
               echo "::error::Smoke test failed for ${WORKER_URL}${path} (HTTP ${CODE})"

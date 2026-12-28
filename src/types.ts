@@ -127,4 +127,8 @@ export interface Env {
   ADMIN_TOKEN?: string;
   OPENAI_API_KEY?: string;
   ANTHROPIC_API_KEY?: string;
+  ACCESS_TEAM_DOMAIN?: string;
+  ACCESS_AUD?: string;
+  WIDGET_TOKEN?: string;
+  ALLOWED_ORIGIN?: string;
 }
