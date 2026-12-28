@@ -22,7 +22,8 @@
   // (or you can specify an existing `id` after running `npx wrangler kv namespace create NEWS_KV`).
   "kv_namespaces": [
     {
-      "binding": "NEWS_KV"
+      "binding": "NEWS_KV",
+      "id": "a7d84062319a460aae00a100b76c6cd8"
     }
   ]
 }
