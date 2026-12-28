@@ -1,4 +1,4 @@
-name: Test & Deploy Cloudflare Worker
+name: CI & Deploy Cloudflare Worker
 
 on:
   push:
@@ -7,26 +7,140 @@ on:
     branches: [main]
   workflow_dispatch:
 
+concurrency:
+  group: ai-news-scroll-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  test-and-deploy:
+  ci:
+    name: Validate & Test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-      - name: Deploy to Cloudflare Workers
-        if: github.event_name != 'pull_request'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Syntax check frontend JS
+        run: node --check public/app.js
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Verify Wrangler bundle (dry-run)
+        run: npx wrangler deploy --dry-run
+
+  deploy:
+    name: Deploy to Cloudflare Workers
+    needs: ci
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Deploy Worker via Wrangler
+        id: wrangler_deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
+          WORKER_NAME: ${{ vars.WORKER_NAME }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
-            echo "Skipping GitHub Actions deploy: CLOUDFLARE_API_TOKEN secret not set (use Cloudflare Workers Builds or add the secret)."
+            echo "Skipping deploy: CLOUDFLARE_API_TOKEN secret is not configured yet."
+            echo "Add CLOUDFLARE_API_TOKEN (and CLOUDFLARE_ACCOUNT_ID) in Repo Settings -> Secrets and variables -> Actions, then re-run this workflow."
+            {
+              echo "### Deploy Skipped"
+              echo "Add \`CLOUDFLARE_API_TOKEN\` (Secret) and \`CLOUDFLARE_ACCOUNT_ID\` (Secret or Variable) in **Settings → Secrets and variables → Actions**, then click **Run workflow**."
+            } >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          npx wrangler deploy
+
+          if [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::CLOUDFLARE_ACCOUNT_ID is missing. Add it as a GitHub Actions Secret or Variable."
+            exit 1
+          fi
+
+          DEPLOY_ARGS=()
+          if [ -n "$WORKER_NAME" ]; then
+            DEPLOY_ARGS+=(--name "$WORKER_NAME")
+          fi
+
+          OUTPUT=$(npx wrangler deploy "${DEPLOY_ARGS[@]}" 2>&1 | tee /dev/stderr)
+          WORKER_URL=$(echo "$OUTPUT" | grep -Eo 'https://[a-zA-Z0-9._-]+\.workers\.dev' | head -n 1 || true)
+
+          echo "deployed=true" >> "$GITHUB_OUTPUT"
+          echo "worker_url=$WORKER_URL" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Cloudflare Worker Deployed"
+            if [ -n "$WORKER_URL" ]; then
+              echo "- **Live Webapp:** $WORKER_URL"
+              echo "- **Health:** $WORKER_URL/api/health"
+              echo "- **iPhone Widget JSON:** $WORKER_URL/api/widget"
+              echo "- **iPhone Scriptable Script:** $WORKER_URL/scriptable.js"
+              echo "- **Top 5 + Mokris JSON:** $WORKER_URL/data.json"
+              echo "- **RSS Feed:** $WORKER_URL/rss.xml"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Sync optional Worker runtime secrets
+        if: steps.wrangler_deploy.outputs.deployed == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
+          WORKER_NAME: ${{ vars.WORKER_NAME }}
+          OPT_ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+          OPT_OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPT_ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPT_WORKER_GITHUB_TOKEN: ${{ secrets.WORKER_GITHUB_TOKEN }}
+        run: |
+          node - <<'NODE' > /tmp/worker-secrets.json
+          const secrets = {};
+          if (process.env.OPT_ADMIN_TOKEN) secrets.ADMIN_TOKEN = process.env.OPT_ADMIN_TOKEN;
+          if (process.env.OPT_OPENAI_API_KEY) secrets.OPENAI_API_KEY = process.env.OPT_OPENAI_API_KEY;
+          if (process.env.OPT_ANTHROPIC_API_KEY) secrets.ANTHROPIC_API_KEY = process.env.OPT_ANTHROPIC_API_KEY;
+          if (process.env.OPT_WORKER_GITHUB_TOKEN) secrets.GITHUB_TOKEN = process.env.OPT_WORKER_GITHUB_TOKEN;
+          process.stdout.write(JSON.stringify(secrets));
+          NODE
+
+          if [ "$(cat /tmp/worker-secrets.json)" != "{}" ]; then
+            ARGS=()
+            if [ -n "$WORKER_NAME" ]; then
+              ARGS+=(--name "$WORKER_NAME")
+            fi
+            npx wrangler secret bulk /tmp/worker-secrets.json "${ARGS[@]}"
+          else
+            echo "No optional runtime secrets configured; skipping secret sync."
+          fi
+          rm -f /tmp/worker-secrets.json
+
+      - name: Smoke-test deployed Worker endpoints
+        if: steps.wrangler_deploy.outputs.deployed == 'true' && steps.wrangler_deploy.outputs.worker_url != ''
+        env:
+          WORKER_URL: ${{ steps.wrangler_deploy.outputs.worker_url }}
+        run: |
+          sleep 3
+          for path in "/api/health" "/api/widget" "/data.json" "/rss.xml" "/scriptable.js"; do
+            CODE=$(curl -sS -o /dev/null -w "%{http_code}" "${WORKER_URL}${path}")
+            echo "GET ${path} -> HTTP ${CODE}"
+            if [ "$CODE" != "200" ]; then
+              echo "::error::Smoke test failed for ${WORKER_URL}${path} (HTTP ${CODE})"
+              exit 1
+            fi
+          done
