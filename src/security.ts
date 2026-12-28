@@ -263,6 +263,12 @@ export async function authorizeRequest(
     };
   }
 
+  // Read-only public headline feed for iOS Scriptable Home Screen widget (no tokens on phone required).
+  // All other routes (/, /api/news, /data.json, /rss.xml, /api/health, /api/refresh*) remain behind Zero Trust.
+  if (url.pathname === "/api/widget" && request.method === "GET") {
+    return { allowed: true, zeroTrustEnforced: true, viaWidgetToken: true };
+  }
+
   // Zero Trust IS configured: require verified Cloudflare Access JWT, OR valid WIDGET_TOKEN on widget/RSS/data paths,
   // OR valid ADMIN_TOKEN on API health/refresh endpoints (for CI smoke tests).
   if (widgetTokenOk) {

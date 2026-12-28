@@ -463,9 +463,9 @@ describe("Cloudflare Zero Trust Access & Security", () => {
     expect(badAudAuth.allowed).toBe(false);
     expect(badAudAuth.status).toBe(403);
 
-    // Valid WIDGET_TOKEN unlocks /api/widget even under Zero Trust
+    // Tokenless read-only GET /api/widget is allowed (so iPhone Scriptable needs no CF tokens)
     const widgetRes = await worker.fetch(
-      new Request("https://example.workers.dev/api/widget?token=my-secret-widget-token"),
+      new Request("https://example.workers.dev/api/widget"),
       ztEnv,
       dummyCtx
     );
